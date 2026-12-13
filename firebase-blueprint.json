@@ -1,0 +1,196 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Authenticated user profile with isolated owner-only PII.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "displayName": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "email": { "type": "string", "maxLength": 254 },
+        "photoURL": { "type": "string", "maxLength": 512 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "displayName", "createdAt", "updatedAt"]
+    },
+    "SavedStack": {
+      "title": "SavedStack",
+      "description": "User-saved multi-provider AI stack configuration.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "name": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "description": { "type": "string", "maxLength": 400 },
+        "exportPreset": { "type": "string", "enum": ["openai-sdk", "python-rotator", "claude-code", "cursor", "env-template"] },
+        "assignments": { "type": "array", "description": "Bounded up to 12 provider role assignments." },
+        "currentVersion": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "ownerId", "name", "exportPreset", "assignments", "currentVersion", "createdAt", "updatedAt"]
+    },
+    "StackVersion": {
+      "title": "StackVersion",
+      "description": "Immutable version snapshot of a SavedStack for diffing and rollback.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "stackId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "versionNumber": { "type": "integer" },
+        "commitMessage": { "type": "string", "minLength": 1, "maxLength": 160 },
+        "assignmentsSnapshot": { "type": "array", "description": "Bounded up to 12 assignments." },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "stackId", "ownerId", "versionNumber", "commitMessage", "assignmentsSnapshot", "createdAt"]
+    },
+    "LayeredDiagram": {
+      "title": "LayeredDiagram",
+      "description": "Sanitized Nano Banana 3 layered SVG architecture document.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "title": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "prompt": { "type": "string", "minLength": 1, "maxLength": 600 },
+        "linkedStackId": { "type": "string", "maxLength": 128 },
+        "svgMarkup": { "type": "string", "minLength": 1, "maxLength": 250000 },
+        "layerCount": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "ownerId", "title", "prompt", "svgMarkup", "layerCount", "createdAt", "updatedAt"]
+    },
+    "TeamWorkspace": {
+      "title": "TeamWorkspace",
+      "description": "Shared workspace for Team plan collaboration.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "name": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "description": { "type": "string", "maxLength": 300 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "ownerId", "name", "createdAt", "updatedAt"]
+    },
+    "WorkspaceMember": {
+      "title": "WorkspaceMember",
+      "description": "Explicit membership record governing TeamWorkspace subcollection access (no PII email stored).",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "workspaceId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "displayName": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "role": { "type": "string", "enum": ["owner", "editor", "viewer"] },
+        "addedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "workspaceId", "displayName", "role", "addedAt"]
+    },
+    "TeamStack": {
+      "title": "TeamStack",
+      "description": "Shared AI stack inside a TeamWorkspace.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "workspaceId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "authorId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "name": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "description": { "type": "string", "maxLength": 400 },
+        "exportPreset": { "type": "string", "enum": ["openai-sdk", "python-rotator", "claude-code", "cursor", "env-template"] },
+        "assignments": { "type": "array", "description": "Bounded up to 12 assignments." },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "workspaceId", "authorId", "name", "exportPreset", "assignments", "createdAt", "updatedAt"]
+    },
+    "TeamDiagram": {
+      "title": "TeamDiagram",
+      "description": "Collaborative layered SVG architecture diagram inside a TeamWorkspace.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "workspaceId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "authorId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "title": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "prompt": { "type": "string", "minLength": 1, "maxLength": 600 },
+        "svgMarkup": { "type": "string", "minLength": 1, "maxLength": 250000 },
+        "layerCount": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "workspaceId", "authorId", "title", "prompt", "svgMarkup", "layerCount", "createdAt", "updatedAt"]
+    },
+    "ProviderAlert": {
+      "title": "ProviderAlert",
+      "description": "Curated provider change intelligence notification.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "providerId": { "type": "string", "minLength": 1, "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "severity": { "type": "string", "enum": ["info", "warning", "critical"] },
+        "title": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "summary": { "type": "string", "minLength": 1, "maxLength": 500 },
+        "authorId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "providerId", "severity", "title", "summary", "authorId", "createdAt"]
+    },
+    "AdminRecord": {
+      "title": "AdminRecord",
+      "description": "Trusted Firestore admin membership marker.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "role": { "type": "string", "enum": ["super_admin", "support_admin"] },
+        "grantedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "role", "grantedAt"]
+    }
+  },
+  "firestore": {
+    "/users/{uid}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Owner-only user profile document."
+    },
+    "/users/{uid}/stacks/{stackId}": {
+      "schema": { "$ref": "#/entities/SavedStack" },
+      "description": "Owner-scoped saved AI stacks."
+    },
+    "/users/{uid}/stacks/{stackId}/versions/{versionId}": {
+      "schema": { "$ref": "#/entities/StackVersion" },
+      "description": "Immutable version snapshots of a user's saved stack."
+    },
+    "/users/{uid}/diagrams/{diagramId}": {
+      "schema": { "$ref": "#/entities/LayeredDiagram" },
+      "description": "Owner-scoped editable SVG layer studio diagrams."
+    },
+    "/workspaces/{workspaceId}": {
+      "schema": { "$ref": "#/entities/TeamWorkspace" },
+      "description": "Team shared workspace metadata."
+    },
+    "/workspaces/{workspaceId}/members/{memberUid}": {
+      "schema": { "$ref": "#/entities/WorkspaceMember" },
+      "description": "Workspace member roles controlling access to shared stacks."
+    },
+    "/workspaces/{workspaceId}/stacks/{stackId}": {
+      "schema": { "$ref": "#/entities/TeamStack" },
+      "description": "Shared AI stacks inside a TeamWorkspace."
+    },
+    "/workspaces/{workspaceId}/diagrams/{diagramId}": {
+      "schema": { "$ref": "#/entities/TeamDiagram" },
+      "description": "Collaborative layered diagrams inside a TeamWorkspace."
+    },
+    "/providerAlerts/{alertId}": {
+      "schema": { "$ref": "#/entities/ProviderAlert" },
+      "description": "Publicly readable provider intelligence change alerts (admin-writable only)."
+    },
+    "/admins/{uid}": {
+      "schema": { "$ref": "#/entities/AdminRecord" },
+      "description": "Trusted admin role documents."
+    }
+  }
+}
