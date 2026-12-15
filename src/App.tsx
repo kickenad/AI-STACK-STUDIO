@@ -3,6 +3,7 @@ import { onAuthStateChanged, type User } from 'firebase/auth';
 import {
   Activity,
   BookOpen,
+  ChevronDown,
   ChevronLeft,
   ChevronRight,
   CreditCard,
@@ -17,12 +18,19 @@ import {
   Shield,
   Sparkles,
   Sun,
+  User as UserIcon,
   Users,
   X
 } from 'lucide-react';
 import { PROVIDER_CATALOG, type ProviderEntry } from './shared/catalog';
 import { PLAN_MATRIX, type BillingCycle, type PlanId } from './shared/plans';
-import { auth, signInWithGoogle, signOutAccount, testFirestoreConnection } from './lib/firebase';
+import {
+  auth,
+  completeRedirectSignIn,
+  signInWithGoogle,
+  signOutAccount,
+  testFirestoreConnection
+} from './lib/firebase';
 import { apiRequest } from './lib/api';
 import type { ExportPreset, StackAssignment } from './lib/exporters';
 import {
@@ -42,7 +50,9 @@ import { StorefrontViews, type HealthSnapshot } from './components/StorefrontVie
 import {
   AdminConsoleView,
   BillingAndAccountView,
-  TeamWorkspaceView
+  GoogleMark,
+  TeamWorkspaceView,
+  UserAccountView
 } from './components/TeamAndBillingViews';
 import type { EffectiveEntitlements } from '../server/quota';
 
@@ -51,6 +61,7 @@ export type AppRoute =
   | 'directory'
   | 'builder'
   | 'studio'
+  | 'account'
   | 'team'
   | 'billing'
   | 'pricing'
@@ -88,8 +99,10 @@ const ROUTE_LABELS: Array<{ id: AppRoute; label: string; keywords: string }> = [
   { id: 'directory', label: 'Provider Directory', keywords: 'apis free groq cerebras gemini openrouter' },
   { id: 'builder', label: 'Stack Builder & Failover Lab', keywords: 'config router python env cost calculator' },
   { id: 'studio', label: 'Layer Studio (SVG)', keywords: 'diagram vector nano banana layers' },
+  { id: 'account', label: 'My Account & Profile', keywords: 'profile user sign in sign out stacks' },
   { id: 'team', label: 'Team Workspaces', keywords: 'shared library org team' },
-  { id: 'billing', label: 'Billing & Usage', keywords: 'plan quota paddle upgrade export delete' },
+  { id: 'billing', label: 'Billing & Quotas', keywords: 'plan quota paddle upgrade export delete' },
+  { id: 'admin', label: 'Admin Dashboard', keywords: 'admin users tickets audit backup' },
   { id: 'pricing', label: 'Pricing & Plans', keywords: 'pro team free monthly annual' },
   { id: 'docs', label: 'Documentation', keywords: 'quickstart security guide' },
   { id: 'status', label: 'System Status & Changelog', keywords: 'health uptime sqlite changelog' },
@@ -101,6 +114,7 @@ export default function App() {
   const [selectedProviderId, setSelectedProviderId] = useState<string>(PROVIDER_CATALOG[0].id);
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
+  const [accountMenuOpen, setAccountMenuOpen] = useState(false);
   const [theme, setTheme] = useState<'light' | 'dark'>(() => {
     if (typeof window !== 'undefined') {
       return window.localStorage.getItem('ai-stack-theme') === 'dark' ? 'dark' : 'light';
@@ -115,6 +129,7 @@ export default function App() {
 
   // Auth
   const [authReady, setAuthReady] = useState(false);
+  const [signingIn, setSigningIn] = useState(false);
   const [user, setUser] = useState<User | null>(null);
   const [authError, setAuthError] = useState<string | null>(null);
 
@@ -171,6 +186,7 @@ export default function App() {
         searchInputRef.current?.focus();
       } else if (e.key === 'Escape') {
         setSearchFocused(false);
+        setAccountMenuOpen(false);
         searchInputRef.current?.blur();
       }
     };
@@ -239,6 +255,7 @@ export default function App() {
 
   useEffect(() => {
     testFirestoreConnection();
+    completeRedirectSignIn();
     loadPublicData();
     const unsubscribe = onAuthStateChanged(auth, (nextUser) => {
       setUser(nextUser);
@@ -250,11 +267,20 @@ export default function App() {
 
   const handleSignIn = async () => {
     setAuthError(null);
+    setSigningIn(true);
     try {
       await signInWithGoogle();
     } catch (err) {
       setAuthError((err as Error).message);
+    } finally {
+      setSigningIn(false);
     }
+  };
+
+  const handleSignOut = async () => {
+    setAccountMenuOpen(false);
+    await signOutAccount();
+    if (route === 'admin') setRoute('overview');
   };
 
   const handleAddToStack = (provider: ProviderEntry, modelId: string) => {
@@ -313,6 +339,7 @@ export default function App() {
     setRoute(nextRoute);
     setMobileNavOpen(false);
     setSearchFocused(false);
+    setAccountMenuOpen(false);
   };
 
   const userInitials = useMemo(() => {
@@ -331,6 +358,7 @@ export default function App() {
   ];
 
   const workspaceNav: Array<{ id: AppRoute; label: string; icon: typeof Users }> = [
+    { id: 'account', label: 'My Account', icon: UserIcon },
     { id: 'team', label: 'Team Workspaces', icon: Users },
     { id: 'billing', label: 'Billing & Quotas', icon: CreditCard }
   ];
@@ -395,13 +423,12 @@ export default function App() {
         />
       )}
 
-      {/* Persistent Left Sidebar (Orchestly + Endpoint Proxy Fusion) */}
+      {/* Persistent Left Sidebar */}
       <aside
         className={`fixed lg:sticky top-0 left-0 z-50 h-screen shrink-0 bg-white dark:bg-[#14171D] border-r border-slate-200 dark:border-[#242934] flex flex-col justify-between transition-[width,transform] duration-200 ${
           sidebarCollapsed ? 'lg:w-[72px]' : 'lg:w-[252px]'
         } w-[252px] ${mobileNavOpen ? 'translate-x-0' : '-translate-x-full lg:translate-x-0'}`}
       >
-        {/* Top Brand + Collapse Control */}
         <div className="flex flex-col flex-1 overflow-y-auto">
           <div className="h-14 px-4 border-b border-slate-200/80 dark:border-[#242934] flex items-center justify-between gap-2 shrink-0">
             <button
@@ -438,61 +465,69 @@ export default function App() {
             </button>
           </div>
 
-          {/* Nav Groups */}
           <nav className="p-3 space-y-5 flex-1">
             {renderNavSection('Platform', operateNav)}
-            {renderNavSection('Workspace', workspaceNav)}
+            {renderNavSection('Account & Team', workspaceNav)}
             {renderNavSection('Resources', resourceNav)}
-            {(adminRole || canBootstrapAdmin) &&
-              renderNavSection('Operations', [{ id: 'admin', label: 'Admin Console', icon: Shield }])}
+            {renderNavSection('Operations', [{ id: 'admin', label: 'Admin Dashboard', icon: Shield }])}
           </nav>
         </div>
 
-        {/* Sidebar Footer Account Switcher Card */}
+        {/* Sidebar Footer Account / Auth */}
         <div className="p-3 border-t border-slate-200/80 dark:border-[#242934] shrink-0">
           {user ? (
             <div className="space-y-2">
               <button
                 type="button"
-                onClick={() => navigate('billing')}
+                onClick={() => navigate('account')}
                 className={`w-full flex items-center gap-2.5 p-2 rounded-xl border border-slate-200 dark:border-[#262B36] bg-slate-50/70 dark:bg-[#191D25] hover:border-indigo-300 dark:hover:border-indigo-500/40 transition-colors text-left ${
                   sidebarCollapsed ? 'justify-center' : ''
                 }`}
               >
-                <div className="w-8 h-8 rounded-lg bg-indigo-600 text-white text-xs font-semibold flex items-center justify-center shrink-0">
-                  {userInitials}
-                </div>
+                {user.photoURL ? (
+                  <img
+                    src={user.photoURL}
+                    alt={user.displayName || 'User'}
+                    referrerPolicy="no-referrer"
+                    className="w-8 h-8 rounded-lg object-cover shrink-0"
+                  />
+                ) : (
+                  <div className="w-8 h-8 rounded-lg bg-indigo-600 text-white text-xs font-semibold flex items-center justify-center shrink-0">
+                    {userInitials}
+                  </div>
+                )}
                 {!sidebarCollapsed && (
                   <div className="min-w-0 flex-1">
                     <div className="text-xs font-semibold text-slate-900 dark:text-slate-100 truncate">
                       {user.displayName || user.email?.split('@')[0]}
                     </div>
                     <div className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
-                      {PLAN_MATRIX[entitlements?.plan ?? 'free'].name} Plan · {entitlements?.mode ?? 'sandbox'}
+                      {PLAN_MATRIX[entitlements?.plan ?? 'free'].name} Plan
                     </div>
                   </div>
                 )}
               </button>
-              {!sidebarCollapsed && (
-                <button
-                  type="button"
-                  onClick={() => signOutAccount()}
-                  className="w-full flex items-center justify-center gap-1.5 py-1.5 text-xs text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white rounded-lg hover:bg-slate-100 dark:hover:bg-white/5 transition-colors"
-                >
-                  <LogOut className="w-3.5 h-3.5" />
-                  Sign Out
-                </button>
-              )}
+
+              <button
+                type="button"
+                onClick={handleSignOut}
+                title="Sign Out"
+                className="w-full flex items-center justify-center gap-1.5 py-1.5 text-xs font-medium text-slate-500 dark:text-slate-400 hover:text-rose-600 dark:hover:text-rose-400 rounded-lg hover:bg-slate-100 dark:hover:bg-white/5 transition-colors"
+              >
+                <LogOut className="w-3.5 h-3.5 shrink-0" />
+                {!sidebarCollapsed && <span>Sign Out</span>}
+              </button>
             </div>
           ) : (
             <button
               type="button"
+              disabled={signingIn}
               onClick={handleSignIn}
-              className={`w-full py-2 px-3 text-xs font-semibold text-white bg-indigo-600 hover:bg-indigo-700 rounded-lg transition-colors flex items-center justify-center gap-2 ${
-                sidebarCollapsed ? 'px-0' : ''
-              }`}
+              className="w-full py-2 px-3 text-xs font-semibold text-slate-800 dark:text-white bg-white dark:bg-[#1D222C] border border-slate-300 dark:border-[#2F3748] hover:bg-slate-50 dark:hover:bg-[#252B37] rounded-xl transition-colors flex items-center justify-center gap-2 shadow-xs"
+              title="Sign in with Google"
             >
-              {sidebarCollapsed ? 'In' : 'Sign In with Google'}
+              <GoogleMark className="w-3.5 h-3.5 shrink-0" />
+              {!sidebarCollapsed && <span>{signingIn ? 'Signing in...' : 'Sign in with Google'}</span>}
             </button>
           )}
         </div>
@@ -500,7 +535,6 @@ export default function App() {
 
       {/* Main Content Column */}
       <div className="flex-1 min-w-0 flex flex-col">
-        {/* Top Utility Header */}
         <header className="h-14 sticky top-0 z-30 bg-white/95 dark:bg-[#14171D]/95 backdrop-blur-xs border-b border-slate-200 dark:border-[#242934] px-4 lg:px-8 flex items-center justify-between gap-4">
           <div className="flex items-center gap-3 flex-1 min-w-0">
             <button
@@ -512,7 +546,6 @@ export default function App() {
               <Menu className="w-4 h-4" />
             </button>
 
-            {/* Functional Global Command Search */}
             <div className="relative flex-1 max-w-md">
               <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
               <input
@@ -525,7 +558,7 @@ export default function App() {
                   setGlobalQuery(e.target.value);
                   setSearchFocused(true);
                 }}
-                placeholder="Search providers, models, stack tools..."
+                placeholder="Search providers, models, views..."
                 className="w-full h-9 pl-9 pr-12 text-xs bg-slate-50 dark:bg-[#1A1E26] border border-slate-200 dark:border-[#282E3A] rounded-lg text-slate-900 dark:text-slate-100 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-indigo-600/30 focus:border-indigo-600"
               />
               <kbd className="hidden sm:inline-flex items-center px-1.5 py-0.5 text-[10px] font-mono text-slate-400 border border-slate-200 dark:border-[#2C3340] rounded bg-white dark:bg-[#14171D] absolute right-2 top-1/2 -translate-y-1/2 pointer-events-none">
@@ -599,41 +632,114 @@ export default function App() {
               className="inline-flex items-center gap-1.5 h-9 px-3 text-xs font-medium text-slate-700 dark:text-slate-200 bg-white dark:bg-[#1A1E26] border border-slate-200 dark:border-[#282E3A] rounded-lg hover:bg-slate-50 dark:hover:bg-white/5 transition-colors whitespace-nowrap"
               title="Switch appearance theme"
             >
-              {theme === 'light' ? <Sun className="w-3.5 h-3.5 text-amber-500" /> : <Moon className="w-3.5 h-3.5 text-indigo-400" />}
+              {theme === 'light' ? (
+                <Sun className="w-3.5 h-3.5 text-amber-500" />
+              ) : (
+                <Moon className="w-3.5 h-3.5 text-indigo-400" />
+              )}
               <span className="hidden sm:inline">{theme === 'light' ? 'Light' : 'Dark'}</span>
             </button>
 
             {!authReady ? (
               <span className="text-xs text-slate-400 whitespace-nowrap">Loading...</span>
             ) : user ? (
-              <button
-                type="button"
-                onClick={() => navigate('billing')}
-                className="inline-flex items-center gap-2 h-9 px-3 text-xs font-medium text-slate-800 dark:text-slate-100 bg-white dark:bg-[#1A1E26] border border-slate-200 dark:border-[#282E3A] rounded-lg hover:border-indigo-400 transition-colors whitespace-nowrap"
-              >
-                <span className="w-5 h-5 rounded bg-indigo-600 text-white text-[10px] font-bold flex items-center justify-center">
-                  {userInitials}
-                </span>
-                <span className="hidden sm:inline max-w-[130px] truncate">
-                  {user.displayName || user.email?.split('@')[0]}
-                </span>
-              </button>
+              <div className="relative">
+                <button
+                  type="button"
+                  onClick={() => setAccountMenuOpen((o) => !o)}
+                  className="inline-flex items-center gap-2 h-9 px-2.5 text-xs font-medium text-slate-800 dark:text-slate-100 bg-white dark:bg-[#1A1E26] border border-slate-200 dark:border-[#282E3A] rounded-lg hover:border-indigo-400 transition-colors whitespace-nowrap"
+                >
+                  {user.photoURL ? (
+                    <img
+                      src={user.photoURL}
+                      alt={user.displayName || 'Account'}
+                      referrerPolicy="no-referrer"
+                      className="w-5 h-5 rounded object-cover"
+                    />
+                  ) : (
+                    <span className="w-5 h-5 rounded bg-indigo-600 text-white text-[10px] font-bold flex items-center justify-center">
+                      {userInitials}
+                    </span>
+                  )}
+                  <span className="hidden sm:inline max-w-[130px] truncate">
+                    {user.displayName || user.email?.split('@')[0]}
+                  </span>
+                  <ChevronDown className="w-3.5 h-3.5 text-slate-400" />
+                </button>
+
+                {accountMenuOpen && (
+                  <>
+                    <div className="fixed inset-0 z-40" onClick={() => setAccountMenuOpen(false)} />
+                    <div className="absolute right-0 top-11 w-64 bg-white dark:bg-[#191D25] border border-slate-200 dark:border-[#282E3A] rounded-xl shadow-xl overflow-hidden z-50">
+                      <div className="px-4 py-3 border-b border-slate-100 dark:border-[#242934]">
+                        <div className="text-xs font-semibold text-slate-900 dark:text-white truncate">
+                          {user.displayName || 'Google Account'}
+                        </div>
+                        <div className="text-[11px] text-slate-500 dark:text-slate-400 truncate">{user.email}</div>
+                        <div className="mt-1 text-[11px] font-medium text-indigo-600 dark:text-indigo-400">
+                          {PLAN_MATRIX[entitlements?.plan ?? 'free'].name} Plan
+                        </div>
+                      </div>
+
+                      <div className="p-1.5 space-y-0.5 text-xs">
+                        <button
+                          type="button"
+                          onClick={() => navigate('account')}
+                          className="w-full flex items-center gap-2.5 px-3 py-2 rounded-lg text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-white/5 text-left"
+                        >
+                          <UserIcon className="w-3.5 h-3.5 text-slate-400" />
+                          My Account &amp; Profile
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => navigate('billing')}
+                          className="w-full flex items-center gap-2.5 px-3 py-2 rounded-lg text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-white/5 text-left"
+                        >
+                          <CreditCard className="w-3.5 h-3.5 text-slate-400" />
+                          Billing &amp; Quotas
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => navigate('admin')}
+                          className="w-full flex items-center gap-2.5 px-3 py-2 rounded-lg text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-white/5 text-left"
+                        >
+                          <Shield className="w-3.5 h-3.5 text-slate-400" />
+                          Admin Dashboard
+                        </button>
+                      </div>
+
+                      <div className="p-1.5 border-t border-slate-100 dark:border-[#242934]">
+                        <button
+                          type="button"
+                          onClick={handleSignOut}
+                          className="w-full flex items-center gap-2.5 px-3 py-2 rounded-lg text-xs font-medium text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/30 text-left"
+                        >
+                          <LogOut className="w-3.5 h-3.5" />
+                          Sign Out
+                        </button>
+                      </div>
+                    </div>
+                  </>
+                )}
+              </div>
             ) : (
               <button
                 type="button"
+                disabled={signingIn}
                 onClick={handleSignIn}
-                className="h-9 px-3.5 text-xs font-semibold text-white bg-indigo-600 hover:bg-indigo-700 rounded-lg transition-colors whitespace-nowrap"
+                className="inline-flex items-center gap-2 h-9 px-3.5 text-xs font-semibold text-slate-800 dark:text-white bg-white dark:bg-[#1A1E26] border border-slate-300 dark:border-[#2F3748] hover:bg-slate-50 dark:hover:bg-[#252B37] rounded-lg transition-colors whitespace-nowrap shadow-xs"
               >
-                Sign In
+                <GoogleMark className="w-3.5 h-3.5" />
+                <span>{signingIn ? 'Signing in...' : 'Sign in with Google'}</span>
               </button>
             )}
           </div>
         </header>
 
         {authError && (
-          <div className="bg-red-50 dark:bg-red-950/50 border-b border-red-200 dark:border-red-900/60 px-6 py-2 text-xs text-red-900 dark:text-red-200 flex items-center justify-between">
+          <div className="bg-red-50 dark:bg-red-950/50 border-b border-red-200 dark:border-red-900/60 px-6 py-2.5 text-xs text-red-900 dark:text-red-200 flex items-center justify-between gap-4">
             <span>Sign-in notice: {authError}</span>
-            <button type="button" onClick={() => setAuthError(null)} className="underline">
+            <button type="button" onClick={() => setAuthError(null)} className="underline shrink-0">
               Dismiss
             </button>
           </div>
@@ -657,6 +763,7 @@ export default function App() {
               }}
               onStartPlan={handleStartPlan}
               onRequireSignIn={handleSignIn}
+              onOpenPricing={() => navigate('pricing')}
             />
           )}
 
@@ -729,6 +836,28 @@ export default function App() {
             />
           )}
 
+          {route === 'account' && (
+            <UserAccountView
+              user={user}
+              entitlements={entitlements}
+              savedStacks={savedStacks}
+              savedDiagrams={savedDiagrams}
+              adminRole={adminRole}
+              canBootstrapAdmin={canBootstrapAdmin}
+              onSignIn={handleSignIn}
+              onSignOut={handleSignOut}
+              onNavigate={(next) => navigate(next)}
+              onOpenStack={(st) => {
+                setActiveStackId(st.id);
+                setStackName(st.name);
+                setStackDescription(st.description);
+                setExportPreset(st.exportPreset);
+                setAssignments(st.assignments);
+                navigate('builder');
+              }}
+            />
+          )}
+
           {route === 'team' && (
             <TeamWorkspaceView
               uid={user?.uid ?? null}
@@ -757,6 +886,7 @@ export default function App() {
               billingEnv={billingEnv}
               paddleConfigured={paddleConfigured}
               ledger={ledger}
+              onSignIn={handleSignIn}
               onRefreshEntitlements={() => loadAccountData(user)}
             />
           )}
@@ -764,8 +894,10 @@ export default function App() {
           {route === 'admin' && (
             <AdminConsoleView
               uid={user?.uid ?? null}
+              userEmail={user?.email ?? null}
               adminRole={adminRole}
               canBootstrapAdmin={canBootstrapAdmin}
+              onSignIn={handleSignIn}
               onBootstrapped={() => loadAccountData(user)}
               onRefreshCatalog={loadPublicData}
             />

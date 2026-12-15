@@ -165,6 +165,15 @@ export function createApp(deps: AppDependencies = {}): { app: Express; db: Datab
   // 3. Authenticated User Entitlements, Ledger & Admin Bootstrap Check
   app.get('/api/me/entitlements', requireAuth, (req: AuthenticatedRequest, res) => {
     const user = req.user!;
+    const mode = billingEnv === 'production' ? 'live' : 'sandbox';
+    const nowIso = new Date().toISOString();
+    db.prepare(
+      `INSERT INTO subscriptions (uid, email, plan, billing_cycle, status, mode, provider, updated_at)
+       VALUES (?, ?, 'free', 'monthly', 'free', ?, 'none', ?)
+       ON CONFLICT(uid) DO UPDATE SET
+         email = CASE WHEN excluded.email != '' THEN excluded.email ELSE subscriptions.email END`
+    ).run(user.uid, user.email, mode, nowIso);
+
     const entitlements = getEffectiveEntitlements(db, user.uid, billingEnv);
     const adminRole = getAdminRole(db, user.uid);
     const adminCount = (

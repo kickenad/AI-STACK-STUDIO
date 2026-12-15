@@ -4,17 +4,17 @@ import {
   ArrowRight,
   BarChart3,
   Check,
-  CheckCircle2,
   Cpu,
-  DollarSign,
   FileText,
   Globe,
+  Layers,
   Shield,
+  Terminal,
   Zap
 } from 'lucide-react';
 import { PROVIDER_BY_ID } from '../shared/catalog';
 import { PLAN_MATRIX, type BillingCycle, type PlanId } from '../shared/plans';
-import type { StackAssignment } from '../lib/exporters';
+import { generateStackExport, type StackAssignment } from '../lib/exporters';
 import { apiRequest } from '../lib/api';
 import { ProviderBrandTile } from './ProviderBrandTile';
 import type { ProviderWithLiveMeta } from './ProviderDirectoryView';
@@ -46,6 +46,7 @@ interface StorefrontProps {
   onSelectProvider: (providerId: string) => void;
   onStartPlan: (plan: PlanId, cycle: BillingCycle) => void;
   onRequireSignIn: () => void;
+  onOpenPricing?: () => void;
 }
 
 const CHANGELOG_ENTRIES = [
@@ -86,7 +87,8 @@ export function StorefrontViews({
   onEnterWorkspace,
   onSelectProvider,
   onStartPlan,
-  onRequireSignIn
+  onRequireSignIn,
+  onOpenPricing
 }: StorefrontProps) {
   const [billingCycle, setBillingCycle] = useState<BillingCycle>('monthly');
   const [legalTab, setLegalTab] = useState<'terms' | 'privacy' | 'refund' | 'support'>('support');
@@ -97,8 +99,17 @@ export function StorefrontViews({
   const [submittingSupport, setSubmittingSupport] = useState(false);
   const [metricView, setMetricView] = useState<'rpm' | 'rpd'>('rpm');
 
+  // Landing interactive states
+  const [routeScenario, setRouteScenario] = useState<'healthy' | 'failover' | 'reasoning'>('failover');
+  const [snippetTab, setSnippetTab] = useState<'python-rotator' | 'env-template' | 'cursor'>('python-rotator');
+  const [dailyReqsSlider, setDailyReqsSlider] = useState<number>(2500);
+  const [activeLayerPreview, setActiveLayerPreview] = useState<'all' | 'routing' | 'providers'>('all');
+
   const overviewStats = useMemo(() => {
     const active = providers.filter((p) => p.tierCategory !== 'graveyard');
+    const permanentCount = active.filter((p) => p.tierCategory === 'permanent').length;
+    const renewableCount = active.filter((p) => p.tierCategory === 'renewable').length;
+    const trialCount = active.filter((p) => p.tierCategory === 'trial').length;
     const graveyardCount = providers.length - active.length;
     const totalRpd = active.reduce((sum, p) => sum + (p.rpdLimit ?? 0), 0);
 
@@ -110,8 +121,8 @@ export function StorefrontViews({
         ? Math.round(probedLatencies.reduce((a, b) => a + b, 0) / probedLatencies.length)
         : null;
 
-    // Modeled monthly savings for default 2,500 daily requests vs frontier baseline
-    const monthlyReqs = 2500 * 30;
+    // Modeled monthly savings for interactive daily request volume vs frontier baseline
+    const monthlyReqs = dailyReqsSlider * 30;
     const inputM = (monthlyReqs * 1400) / 1_000_000;
     const outputM = (monthlyReqs * 450) / 1_000_000;
     const frontierCost = inputM * 2.5 + outputM * 10.0;
@@ -124,6 +135,9 @@ export function StorefrontViews({
     return {
       active,
       activeCount: active.length,
+      permanentCount,
+      renewableCount,
+      trialCount,
       graveyardCount,
       totalRpd,
       probedCount: probedLatencies.length,
@@ -131,7 +145,12 @@ export function StorefrontViews({
       frontierCost,
       stackDailyCapacity
     };
-  }, [providers, assignments]);
+  }, [providers, assignments, dailyReqsSlider]);
+
+  const codePreview = useMemo(() => {
+    const raw = generateStackExport('AI Stack Studio Chain', assignments, snippetTab);
+    return raw.split('\n').slice(0, 11).join('\n');
+  }, [assignments, snippetTab]);
 
   const chartProviders = useMemo(() => {
     return [...overviewStats.active]
@@ -170,253 +189,722 @@ export function StorefrontViews({
   };
 
   if (page === 'overview') {
+    const activeHops = [...assignments].sort((a, b) => a.priority - b.priority);
+    const hop1 = PROVIDER_BY_ID.get(activeHops[0]?.providerId ?? 'groq');
+    const hop2 = PROVIDER_BY_ID.get(activeHops[1]?.providerId ?? 'cerebras');
+    const hop3 = PROVIDER_BY_ID.get(activeHops[2]?.providerId ?? 'openrouter-free');
+
     return (
-      <div className="space-y-6">
-        {/* Top Overview Header (Orchestly-inspired) */}
-        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
-          <div>
-            <h1 className="text-2xl font-bold tracking-tight text-slate-900 dark:text-white">
-              AI Infrastructure Overview
-            </h1>
-            <p className="mt-1 text-sm text-slate-600 dark:text-slate-400">
-              Discover. Configure. Test. Monitor. Export multi-provider free AI stacks from{' '}
-              <span className="font-mono text-xs text-slate-800 dark:text-slate-200">
-                RitOnchain/awesome-free-ai-apis
-              </span>
-              .
-            </p>
-          </div>
-
-          <div className="flex flex-wrap items-center gap-2.5 shrink-0">
-            <button
-              type="button"
-              onClick={() => onEnterWorkspace('directory')}
-              className="px-4 py-2 text-xs font-medium text-slate-700 dark:text-slate-200 bg-white dark:bg-[#16191F] border border-slate-200 dark:border-[#262B36] rounded-lg hover:bg-slate-50 dark:hover:bg-white/5 transition-colors whitespace-nowrap"
-            >
-              Browse Providers
-            </button>
-            <button
-              type="button"
-              onClick={() => onEnterWorkspace('builder')}
-              className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold text-white bg-indigo-600 hover:bg-indigo-700 rounded-lg transition-colors whitespace-nowrap"
-            >
-              Open Stack Builder
-              <ArrowRight className="w-3.5 h-3.5" />
-            </button>
-          </div>
-        </div>
-
-        {/* 4-Up KPI Summary Grid */}
-        <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4 tabular-nums">
-          <div className="bg-white dark:bg-[#16191F] border border-slate-200 dark:border-[#262B36] rounded-xl p-5">
-            <div className="flex items-center justify-between">
-              <div className="w-9 h-9 rounded-lg bg-indigo-50 dark:bg-indigo-500/15 text-indigo-600 dark:text-indigo-400 flex items-center justify-center">
-                <Activity className="w-4 h-4" />
-              </div>
-              <span className="text-xs font-medium text-indigo-600 dark:text-indigo-400">
-                Cataloged
-              </span>
-            </div>
-            <div className="mt-4 text-3xl font-bold tracking-tight text-slate-900 dark:text-white font-display">
-              {overviewStats.activeCount}
-            </div>
-            <div className="mt-1 text-xs font-medium text-slate-700 dark:text-slate-300">
-              Active Free Gateways
-            </div>
-            <div className="mt-0.5 text-xs text-slate-400 dark:text-slate-500">
-              {overviewStats.graveyardCount} retired tracked in Graveyard
-            </div>
-          </div>
-
-          <div className="bg-white dark:bg-[#16191F] border border-slate-200 dark:border-[#262B36] rounded-xl p-5">
-            <div className="flex items-center justify-between">
-              <div className="w-9 h-9 rounded-lg bg-emerald-50 dark:bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 flex items-center justify-center">
-                <CheckCircle2 className="w-4 h-4" />
-              </div>
-              <span className="text-xs font-medium text-emerald-600 dark:text-emerald-400">
-                No Card Required
-              </span>
-            </div>
-            <div className="mt-4 text-3xl font-bold tracking-tight text-slate-900 dark:text-white font-display">
-              {overviewStats.totalRpd.toLocaleString()}
-            </div>
-            <div className="mt-1 text-xs font-medium text-slate-700 dark:text-slate-300">
-              Combined Daily Capacity
-            </div>
-            <div className="mt-0.5 text-xs text-slate-400 dark:text-slate-500">
-              Requests / day across active tiers
-            </div>
-          </div>
-
-          <div className="bg-white dark:bg-[#16191F] border border-slate-200 dark:border-[#262B36] rounded-xl p-5">
-            <div className="flex items-center justify-between">
-              <div className="w-9 h-9 rounded-lg bg-amber-50 dark:bg-amber-500/15 text-amber-600 dark:text-amber-400 flex items-center justify-center">
-                <DollarSign className="w-4 h-4" />
-              </div>
-              <span className="text-xs font-medium text-emerald-600 dark:text-emerald-400">
-                vs Frontier API
-              </span>
-            </div>
-            <div className="mt-4 text-3xl font-bold tracking-tight text-slate-900 dark:text-white font-display">
-              ${overviewStats.frontierCost.toFixed(0)}
-              <span className="text-base font-medium text-slate-400">/mo</span>
-            </div>
-            <div className="mt-1 text-xs font-medium text-slate-700 dark:text-slate-300">
-              Modeled Savings (2.5k req/day)
-            </div>
-            <div className="mt-0.5 text-xs text-slate-400 dark:text-slate-500">
-              {overviewStats.stackDailyCapacity.toLocaleString()} RPD in active chain
-            </div>
-          </div>
-
-          <div className="bg-white dark:bg-[#16191F] border border-slate-200 dark:border-[#262B36] rounded-xl p-5">
-            <div className="flex items-center justify-between">
-              <div className="w-9 h-9 rounded-lg bg-violet-50 dark:bg-violet-500/15 text-violet-600 dark:text-violet-400 flex items-center justify-center">
-                <Zap className="w-4 h-4" />
-              </div>
-              <span className="text-xs font-medium text-slate-500 dark:text-slate-400">
-                Allowlisted HTTPS
-              </span>
-            </div>
-            <div className="mt-4 text-3xl font-bold tracking-tight text-slate-900 dark:text-white font-display">
-              {overviewStats.avgLatency !== null ? `${overviewStats.avgLatency}ms` : 'Ready'}
-            </div>
-            <div className="mt-1 text-xs font-medium text-slate-700 dark:text-slate-300">
-              Avg Gateway Latency
-            </div>
-            <div className="mt-0.5 text-xs text-slate-400 dark:text-slate-500">
-              {overviewStats.probedCount} of {overviewStats.activeCount} endpoints probed
-            </div>
-          </div>
-        </div>
-
-        {/* 2-Column Visual Telemetry Row (Orchestly Layout) */}
-        <div className="grid grid-cols-1 xl:grid-cols-12 gap-5">
-          {/* Left: Provider Capacity Chart */}
-          <div className="xl:col-span-7 bg-white dark:bg-[#16191F] border border-slate-200 dark:border-[#262B36] rounded-xl p-5 flex flex-col justify-between">
-            <div className="flex flex-wrap items-center justify-between gap-3 mb-5">
-              <div className="flex items-center gap-2">
-                <BarChart3 className="w-4 h-4 text-slate-500 dark:text-slate-400" />
-                <h2 className="text-sm font-semibold text-slate-900 dark:text-white">
-                  Provider Free-Tier Rate Allowance
-                </h2>
-              </div>
-
-              <div className="flex items-center gap-1 p-1 bg-slate-100 dark:bg-[#101318] border border-slate-200 dark:border-[#262B36] rounded-lg">
-                <button
-                  type="button"
-                  onClick={() => setMetricView('rpm')}
-                  className={`px-2.5 py-1 text-xs font-medium rounded-md transition-colors ${
-                    metricView === 'rpm'
-                      ? 'bg-indigo-600 text-white'
-                      : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
-                  }`}
-                >
-                  RPM Limit
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setMetricView('rpd')}
-                  className={`px-2.5 py-1 text-xs font-medium rounded-md transition-colors ${
-                    metricView === 'rpd'
-                      ? 'bg-indigo-600 text-white'
-                      : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
-                  }`}
-                >
-                  Daily RPD
-                </button>
-              </div>
-            </div>
-
-            {/* Clean Column Bar Chart */}
-            <div className="h-56 flex items-end gap-2 sm:gap-3 pt-4 pb-2 border-b border-slate-100 dark:border-[#242934] tabular-nums">
-              {chartProviders.map((p) => {
-                const value = metricView === 'rpm' ? p.rpmLimit : p.rpdLimit ?? 0;
-                const pct = Math.max(8, Math.round((value / chartMax) * 100));
-                const isPermanent = p.tierCategory === 'permanent';
-                return (
-                  <button
-                    key={p.id}
-                    type="button"
-                    onClick={() => onSelectProvider(p.id)}
-                    title={`${p.name}: ${value.toLocaleString()} ${metricView.toUpperCase()} — click to inspect`}
-                    className="flex-1 h-full flex flex-col justify-end items-center group focus:outline-none"
-                  >
-                    <span className="text-[10px] font-mono text-slate-400 dark:text-slate-500 mb-1 opacity-0 group-hover:opacity-100 transition-opacity">
-                      {value >= 1000 ? `${(value / 1000).toFixed(1)}k` : value}
-                    </span>
-                    <div
-                      style={{ height: `${pct}%` }}
-                      className={`w-full max-w-[38px] rounded-t-md transition-opacity group-hover:opacity-85 ${
-                        isPermanent
-                          ? 'bg-emerald-500/85 dark:bg-emerald-500/80'
-                          : p.tierCategory === 'renewable'
-                            ? 'bg-indigo-500/85 dark:bg-indigo-500/80'
-                            : 'bg-amber-500/85 dark:bg-amber-500/80'
-                      }`}
-                    />
-                  </button>
-                );
-              })}
-            </div>
-
-            <div className="grid grid-cols-10 gap-1 pt-2 text-center">
-              {chartProviders.map((p) => (
-                <div
-                  key={p.id}
-                  className="text-[10px] font-mono text-slate-500 dark:text-slate-400 truncate"
-                  title={p.name}
-                >
-                  {p.name.split(' ')[0]}
-                </div>
-              ))}
-            </div>
-
-            <div className="mt-4 flex flex-wrap items-center justify-center gap-5 text-xs text-slate-500 dark:text-slate-400">
-              <span className="inline-flex items-center gap-1.5">
-                <span className="w-2.5 h-2.5 rounded-full bg-emerald-500" />
-                Permanent Free
-              </span>
-              <span className="inline-flex items-center gap-1.5">
-                <span className="w-2.5 h-2.5 rounded-full bg-indigo-500" />
-                Renewable Credits
-              </span>
-              <span className="inline-flex items-center gap-1.5">
-                <span className="w-2.5 h-2.5 rounded-full bg-amber-500" />
-                Starter Trial
-              </span>
-            </div>
-          </div>
-
-          {/* Right: Active Stack Allocation (Orchestly Provider Usage Card) */}
-          <div className="xl:col-span-5 bg-white dark:bg-[#16191F] border border-slate-200 dark:border-[#262B36] rounded-xl p-5 flex flex-col justify-between">
+      <div className="space-y-12 pb-6">
+        {/* 1. Hero Section: Narrative + Interactive Animated Routing Simulator */}
+        <section className="grid grid-cols-1 xl:grid-cols-12 gap-8 items-stretch">
+          <div className="xl:col-span-6 flex flex-col justify-between py-2 animate-studio-enter">
             <div>
-              <div className="flex items-center justify-between mb-4">
-                <div className="flex items-center gap-2">
-                  <Cpu className="w-4 h-4 text-slate-500 dark:text-slate-400" />
-                  <h2 className="text-sm font-semibold text-slate-900 dark:text-white">
-                    Active Stack Chain Allocation
-                  </h2>
+              <div className="flex flex-wrap items-center gap-2 text-xs text-slate-500 dark:text-slate-400">
+                <span className="font-medium text-indigo-600 dark:text-indigo-400">
+                  Free AI Infrastructure Workspace
+                </span>
+                <span aria-hidden="true">·</span>
+                <span className="font-mono text-[11px]">RitOnchain/awesome-free-ai-apis</span>
+              </div>
+
+              <h1 className="mt-4 text-3xl sm:text-4xl xl:text-[42px] font-bold tracking-tight leading-[1.12] text-slate-900 dark:text-white">
+                Build resilient AI backends on free APIs without hitting 429 dead ends.
+              </h1>
+
+              <p className="mt-4 text-[15px] leading-relaxed text-slate-600 dark:text-slate-400 max-w-2xl">
+                Relying on a single free AI key stalls your product the moment rate limits spike, while paid frontier endpoints burn budget before launch. AI Stack Studio turns {overviewStats.activeCount} verified free gateways into an automatic failover chain—complete with live endpoint probes, ready-to-paste SDK code, and editable architecture diagrams.
+              </p>
+
+              <div className="mt-6 flex flex-wrap items-center gap-3">
+                <button
+                  type="button"
+                  onClick={() => onEnterWorkspace('builder')}
+                  className="inline-flex items-center gap-2 px-5 py-2.5 text-sm font-semibold text-white bg-indigo-600 hover:bg-indigo-700 rounded-xl transition-transform duration-150 active:scale-[0.98] whitespace-nowrap"
+                >
+                  Build Your Free Stack
+                  <ArrowRight className="w-4 h-4" />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => onEnterWorkspace('directory')}
+                  className="inline-flex items-center gap-2 px-4 py-2.5 text-sm font-medium text-slate-700 dark:text-slate-200 bg-white dark:bg-[#16191F] border border-slate-200 dark:border-[#262B36] rounded-xl hover:bg-slate-50 dark:hover:bg-white/5 transition-colors whitespace-nowrap"
+                >
+                  Explore {overviewStats.activeCount} Gateways
+                </button>
+              </div>
+            </div>
+
+            {/* Adjacent Quantitative Proof Strip */}
+            <div className="mt-8 pt-6 border-t border-slate-200 dark:border-[#242934] grid grid-cols-3 gap-4 tabular-nums">
+              <div>
+                <div className="text-2xl font-bold font-display text-slate-900 dark:text-white">
+                  {overviewStats.activeCount}
+                </div>
+                <div className="text-xs text-slate-500 dark:text-slate-400">
+                  Active free gateways
+                </div>
+              </div>
+              <div>
+                <div className="text-2xl font-bold font-display text-slate-900 dark:text-white">
+                  {overviewStats.totalRpd.toLocaleString()}
+                </div>
+                <div className="text-xs text-slate-500 dark:text-slate-400">
+                  Daily free requests
+                </div>
+              </div>
+              <div>
+                <div className="text-2xl font-bold font-display text-emerald-600 dark:text-emerald-400">
+                  ${overviewStats.frontierCost.toFixed(0)}/mo
+                </div>
+                <div className="text-xs text-slate-500 dark:text-slate-400">
+                  Saved vs frontier API
+                </div>
+              </div>
+            </div>
+          </div>
+
+          {/* Right: Interactive Animated Failover Flow Card */}
+          <div className="xl:col-span-6 animate-studio-enter-delay-1">
+            <div className="h-full bg-white dark:bg-[#16191F] border border-slate-200 dark:border-[#262B36] rounded-2xl p-5 sm:p-6 flex flex-col justify-between">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div>
+                  <div className="text-sm font-semibold text-slate-900 dark:text-white">
+                    Live Failover Routing Simulator
+                  </div>
+                  <div className="text-xs text-slate-500 dark:text-slate-400">
+                    Click a traffic state to see how your stack handles rate limits
+                  </div>
+                </div>
+
+                <div className="flex items-center gap-1 p-1 bg-slate-100 dark:bg-[#101318] border border-slate-200 dark:border-[#262B36] rounded-lg">
+                  {(
+                    [
+                      ['healthy', 'Healthy'],
+                      ['failover', '429 Failover'],
+                      ['reasoning', 'Deep Route']
+                    ] as const
+                  ).map(([id, label]) => (
+                    <button
+                      key={id}
+                      type="button"
+                      onClick={() => setRouteScenario(id)}
+                      className={`px-2.5 py-1 text-xs font-medium rounded-md transition-colors whitespace-nowrap ${
+                        routeScenario === id
+                          ? 'bg-indigo-600 text-white'
+                          : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
+                      }`}
+                    >
+                      {label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              {/* Animated Pipeline Visualization */}
+              <div className="my-5 space-y-3">
+                {/* Incoming Request Bar */}
+                <div className="flex items-center justify-between px-4 py-2.5 rounded-xl bg-slate-50 dark:bg-[#101318] border border-slate-200 dark:border-[#262B36] text-xs">
+                  <div className="flex items-center gap-2 font-mono text-slate-800 dark:text-slate-200">
+                    <Zap className="w-3.5 h-3.5 text-indigo-600 dark:text-indigo-400" />
+                    <span>POST /v1/chat/completions</span>
+                  </div>
+                  <span className="font-mono text-slate-500 dark:text-slate-400">
+                    {routeScenario === 'reasoning' ? 'Complex prompt · 12k ctx' : 'App traffic · 1.4k tokens'}
+                  </span>
+                </div>
+
+                {/* Animated SVG Signal Connector */}
+                <div className="flex justify-center" aria-hidden="true">
+                  <svg width="240" height="28" viewBox="0 0 240 28" className="overflow-visible">
+                    <path
+                      d="M120 0 V14 M120 14 H36 V28 M120 14 V28 M120 14 H204 V28"
+                      fill="none"
+                      stroke="currentColor"
+                      strokeWidth="1.5"
+                      className="text-slate-200 dark:text-slate-800"
+                    />
+                    <path
+                      d={
+                        routeScenario === 'healthy'
+                          ? 'M120 0 V14 H36 V28'
+                          : routeScenario === 'failover'
+                            ? 'M120 0 V28'
+                            : 'M120 0 V14 H204 V28'
+                      }
+                      fill="none"
+                      stroke="currentColor"
+                      strokeWidth="2.5"
+                      className="text-indigo-500 animate-flow-stream"
+                    />
+                  </svg>
+                </div>
+
+                {/* 3 Gateway Hop Nodes */}
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 tabular-nums">
+                  {/* Hop 1 */}
+                  <div
+                    className={`rounded-xl p-3.5 border transition-all duration-300 ${
+                      routeScenario === 'healthy'
+                        ? 'border-emerald-500/70 bg-emerald-50/50 dark:bg-emerald-950/20 -translate-y-0.5'
+                        : routeScenario === 'failover'
+                          ? 'border-amber-400/70 bg-amber-50/40 dark:bg-amber-950/20 opacity-85'
+                          : 'border-slate-200 dark:border-[#262B36] bg-white dark:bg-[#12151B] opacity-70'
+                    }`}
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <ProviderBrandTile providerId={hop1?.id ?? 'groq'} name={hop1?.name ?? 'Groq'} size="sm" />
+                      <span
+                        className={`text-[11px] font-mono font-semibold ${
+                          routeScenario === 'healthy'
+                            ? 'text-emerald-600 dark:text-emerald-400'
+                            : routeScenario === 'failover'
+                              ? 'text-amber-600 dark:text-amber-400'
+                              : 'text-slate-400'
+                        }`}
+                      >
+                        {routeScenario === 'healthy' ? '200 OK' : routeScenario === 'failover' ? '429 LIMIT' : 'STANDBY'}
+                      </span>
+                    </div>
+                    <div className="mt-2.5 text-xs font-semibold text-slate-900 dark:text-white truncate">
+                      1. {hop1?.name ?? 'Groq LPU'}
+                    </div>
+                    <div className="text-[11px] font-mono text-slate-500 dark:text-slate-400 truncate">
+                      {activeHops[0]?.modelId ?? 'llama-3.3-70b'}
+                    </div>
+                    <div className="mt-2 text-[11px] text-slate-500 dark:text-slate-400">
+                      {routeScenario === 'healthy'
+                        ? '118ms · Primary served'
+                        : routeScenario === 'failover'
+                          ? 'Throttled · Rotating'
+                          : `${hop1?.rpmLimit ?? 30} RPM cap`}
+                    </div>
+                  </div>
+
+                  {/* Hop 2 */}
+                  <div
+                    className={`rounded-xl p-3.5 border transition-all duration-300 ${
+                      routeScenario === 'failover'
+                        ? 'border-emerald-500/70 bg-emerald-50/50 dark:bg-emerald-950/20 -translate-y-0.5'
+                        : 'border-slate-200 dark:border-[#262B36] bg-white dark:bg-[#12151B] opacity-75'
+                    }`}
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <ProviderBrandTile providerId={hop2?.id ?? 'cerebras'} name={hop2?.name ?? 'Cerebras'} size="sm" />
+                      <span
+                        className={`text-[11px] font-mono font-semibold ${
+                          routeScenario === 'failover'
+                            ? 'text-emerald-600 dark:text-emerald-400'
+                            : 'text-slate-400'
+                        }`}
+                      >
+                        {routeScenario === 'failover' ? '200 OK' : 'FALLBACK'}
+                      </span>
+                    </div>
+                    <div className="mt-2.5 text-xs font-semibold text-slate-900 dark:text-white truncate">
+                      2. {hop2?.name ?? 'Cerebras'}
+                    </div>
+                    <div className="text-[11px] font-mono text-slate-500 dark:text-slate-400 truncate">
+                      {activeHops[1]?.modelId ?? 'llama-3.3-70b'}
+                    </div>
+                    <div className="mt-2 text-[11px] text-slate-500 dark:text-slate-400">
+                      {routeScenario === 'failover'
+                        ? '142ms · Zero retry errors'
+                        : `${(hop2?.rpdLimit ?? 14400).toLocaleString()} RPD pool`}
+                    </div>
+                  </div>
+
+                  {/* Hop 3 */}
+                  <div
+                    className={`rounded-xl p-3.5 border transition-all duration-300 ${
+                      routeScenario === 'reasoning'
+                        ? 'border-indigo-500/70 bg-indigo-50/50 dark:bg-indigo-950/25 -translate-y-0.5'
+                        : 'border-slate-200 dark:border-[#262B36] bg-white dark:bg-[#12151B] opacity-75'
+                    }`}
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <ProviderBrandTile
+                        providerId={hop3?.id ?? 'openrouter-free'}
+                        name={hop3?.name ?? 'OpenRouter'}
+                        size="sm"
+                      />
+                      <span
+                        className={`text-[11px] font-mono font-semibold ${
+                          routeScenario === 'reasoning'
+                            ? 'text-indigo-600 dark:text-indigo-400'
+                            : 'text-slate-400'
+                        }`}
+                      >
+                        {routeScenario === 'reasoning' ? '200 OK' : 'RESERVE'}
+                      </span>
+                    </div>
+                    <div className="mt-2.5 text-xs font-semibold text-slate-900 dark:text-white truncate">
+                      3. {hop3?.name ?? 'OpenRouter :free'}
+                    </div>
+                    <div className="text-[11px] font-mono text-slate-500 dark:text-slate-400 truncate">
+                      {activeHops[2]?.modelId ?? 'deepseek-r1:free'}
+                    </div>
+                    <div className="mt-2 text-[11px] text-slate-500 dark:text-slate-400">
+                      {routeScenario === 'reasoning'
+                        ? '390ms · Reasoner matched'
+                        : 'Long-context safety net'}
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              {/* Outcome Footer */}
+              <div className="pt-4 border-t border-slate-100 dark:border-[#242934] flex flex-wrap items-center justify-between gap-3 text-xs tabular-nums">
+                <div className="text-slate-600 dark:text-slate-300">
+                  Simulated cost:{' '}
+                  <span className="font-mono font-semibold text-emerald-600 dark:text-emerald-400">$0.0000</span>
+                  <span className="mx-1.5 text-slate-400">·</span>
+                  <span className="text-slate-500 dark:text-slate-400">Frontier equivalent: $0.0082/req</span>
                 </div>
                 <button
                   type="button"
                   onClick={() => onEnterWorkspace('builder')}
-                  className="text-xs font-medium text-indigo-600 dark:text-indigo-400 hover:underline"
+                  className="font-medium text-indigo-600 dark:text-indigo-400 hover:underline whitespace-nowrap"
                 >
-                  Edit Chain
+                  Test live chain in Builder →
+                </button>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        {/* 2. Why Use AI Stack Studio: Asymmetric 12-Col Bento Narrative */}
+        <section className="space-y-5 animate-studio-enter-delay-2">
+          <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3">
+            <div>
+              <div className="text-xs font-medium text-indigo-600 dark:text-indigo-400">
+                Why teams choose AI Stack Studio
+              </div>
+              <h2 className="mt-1 text-2xl font-bold tracking-tight text-slate-900 dark:text-white">
+                Built to eliminate rate-limit outages, stale docs, and wasted API spend.
+              </h2>
+            </div>
+            <button
+              type="button"
+              onClick={() => onEnterWorkspace('directory')}
+              className="text-xs font-medium text-slate-600 dark:text-slate-300 hover:text-indigo-600 dark:hover:text-indigo-400 whitespace-nowrap self-start sm:self-auto"
+            >
+              Inspect full catalog →
+            </button>
+          </div>
+
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
+            {/* Bento 01: Curated Gateway Intelligence */}
+            <div className="lg:col-span-7 bg-white dark:bg-[#16191F] border border-slate-200 dark:border-[#262B36] rounded-2xl p-6 flex flex-col justify-between transition-transform duration-200 hover:-translate-y-0.5">
+              <div>
+                <div className="text-xs font-mono text-indigo-600 dark:text-indigo-400">
+                  01. Verified Gateway Intelligence
+                </div>
+                <h3 className="mt-2 text-lg font-semibold text-slate-900 dark:text-white">
+                  Stop wiring dead endpoints from outdated blog posts
+                </h3>
+                <p className="mt-1.5 text-sm text-slate-600 dark:text-slate-400 leading-relaxed">
+                  Free AI endpoints change RPM caps weekly or silently sunset. We maintain curated RPM, RPD, and context limits across permanent free tiers, renewable developer credits, and a dedicated Graveyard tracker—backed by allowlisted live HTTPS probes.
+                </p>
+              </div>
+
+              <div className="mt-5 grid grid-cols-2 sm:grid-cols-4 gap-2.5 tabular-nums">
+                {[
+                  { label: 'Permanent Free', count: overviewStats.permanentCount, note: 'No card needed' },
+                  { label: 'Renewable Credits', count: overviewStats.renewableCount, note: 'Monthly grant' },
+                  { label: 'Starter Trials', count: overviewStats.trialCount, note: 'Initial free tier' },
+                  { label: 'Retired Graveyard', count: overviewStats.graveyardCount, note: 'Blocked safely' }
+                ].map((tier) => (
+                  <button
+                    key={tier.label}
+                    type="button"
+                    onClick={() => onEnterWorkspace('directory')}
+                    className="text-left p-3 rounded-xl bg-slate-50 dark:bg-[#101318] border border-slate-200/80 dark:border-[#262B36] hover:border-indigo-400 transition-colors"
+                  >
+                    <div className="text-xl font-bold font-display text-slate-900 dark:text-white">
+                      {tier.count}
+                    </div>
+                    <div className="text-xs font-medium text-slate-700 dark:text-slate-200 truncate">
+                      {tier.label}
+                    </div>
+                    <div className="text-[11px] text-slate-400 dark:text-slate-500">{tier.note}</div>
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            {/* Bento 02: Zero-Boilerplate Failover Exports */}
+            <div className="lg:col-span-5 bg-white dark:bg-[#16191F] border border-slate-200 dark:border-[#262B36] rounded-2xl p-6 flex flex-col justify-between transition-transform duration-200 hover:-translate-y-0.5">
+              <div>
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-xs font-mono text-indigo-600 dark:text-indigo-400">
+                    02. Instant SDK &amp; Config Exports
+                  </span>
+                  <Terminal className="w-4 h-4 text-slate-400" />
+                </div>
+                <h3 className="mt-2 text-lg font-semibold text-slate-900 dark:text-white">
+                  One click from visual chain to working code
+                </h3>
+                <p className="mt-1.5 text-sm text-slate-600 dark:text-slate-400 leading-relaxed">
+                  Skip writing custom 429 retry wrappers. Export production `.env` variables, Python key-rotating clients, or IDE MCP configurations directly from your stack.
+                </p>
+              </div>
+
+              <div className="mt-4">
+                <div className="flex items-center gap-1 p-1 bg-slate-100 dark:bg-[#101318] border border-slate-200 dark:border-[#262B36] rounded-lg w-fit">
+                  {(
+                    [
+                      ['python-rotator', 'Python 429'],
+                      ['env-template', '.env'],
+                      ['cursor', 'Cursor IDE']
+                    ] as const
+                  ).map(([id, label]) => (
+                    <button
+                      key={id}
+                      type="button"
+                      onClick={() => setSnippetTab(id)}
+                      className={`px-2.5 py-1 text-[11px] font-medium rounded-md transition-colors whitespace-nowrap ${
+                        snippetTab === id
+                          ? 'bg-white dark:bg-[#232834] text-slate-900 dark:text-white shadow-xs'
+                          : 'text-slate-600 dark:text-slate-400'
+                      }`}
+                    >
+                      {label}
+                    </button>
+                  ))}
+                </div>
+
+                <pre className="mt-2.5 p-3 rounded-xl bg-slate-900 text-slate-200 text-[11px] leading-relaxed font-mono overflow-x-auto max-h-36">
+                  {codePreview}
+                </pre>
+                <div className="mt-2.5 flex justify-end">
+                  <button
+                    type="button"
+                    onClick={() => onEnterWorkspace('builder')}
+                    className="text-xs font-medium text-indigo-600 dark:text-indigo-400 hover:underline whitespace-nowrap"
+                  >
+                    Open full exporter →
+                  </button>
+                </div>
+              </div>
+            </div>
+
+            {/* Bento 03: Interactive Monthly Savings Estimator */}
+            <div className="lg:col-span-5 bg-white dark:bg-[#16191F] border border-slate-200 dark:border-[#262B36] rounded-2xl p-6 flex flex-col justify-between transition-transform duration-200 hover:-translate-y-0.5">
+              <div>
+                <div className="text-xs font-mono text-indigo-600 dark:text-indigo-400">
+                  03. Interactive Cost Lab
+                </div>
+                <h3 className="mt-2 text-lg font-semibold text-slate-900 dark:text-white">
+                  See how much budget you keep every month
+                </h3>
+                <p className="mt-1.5 text-sm text-slate-600 dark:text-slate-400 leading-relaxed">
+                  Adjust your expected daily volume to compare paid frontier API billing against a rotated free-tier stack.
+                </p>
+              </div>
+
+              <div className="mt-5 p-4 rounded-xl bg-slate-50 dark:bg-[#101318] border border-slate-200/80 dark:border-[#262B36] space-y-3 tabular-nums">
+                <div className="flex items-center justify-between text-xs">
+                  <span className="text-slate-600 dark:text-slate-400">Daily request volume</span>
+                  <span className="font-mono font-semibold text-slate-900 dark:text-white">
+                    {dailyReqsSlider.toLocaleString()} req / day
+                  </span>
+                </div>
+                <input
+                  type="range"
+                  min={500}
+                  max={10000}
+                  step={500}
+                  value={dailyReqsSlider}
+                  onChange={(e) => setDailyReqsSlider(Number(e.target.value))}
+                  aria-label="Daily AI requests volume"
+                  className="w-full accent-indigo-600 cursor-pointer"
+                />
+                <div className="pt-2 border-t border-slate-200 dark:border-[#242934] flex items-baseline justify-between">
+                  <div>
+                    <div className="text-[11px] text-slate-500 dark:text-slate-400">
+                      Estimated monthly savings
+                    </div>
+                    <div className="text-2xl font-bold font-display text-emerald-600 dark:text-emerald-400">
+                      ${overviewStats.frontierCost.toFixed(0)} / mo
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => onEnterWorkspace('builder')}
+                    className="text-xs font-medium text-indigo-600 dark:text-indigo-400 hover:underline whitespace-nowrap"
+                  >
+                    Model full stack →
+                  </button>
+                </div>
+              </div>
+            </div>
+
+            {/* Bento 04: Editable Vector Schematics (Layer Studio) */}
+            <div className="lg:col-span-7 bg-white dark:bg-[#16191F] border border-slate-200 dark:border-[#262B36] rounded-2xl p-6 flex flex-col justify-between transition-transform duration-200 hover:-translate-y-0.5">
+              <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-4">
+                <div>
+                  <div className="text-xs font-mono text-indigo-600 dark:text-indigo-400">
+                    04. Nano Banana 3 Layer Studio
+                  </div>
+                  <h3 className="mt-2 text-lg font-semibold text-slate-900 dark:text-white">
+                    Turn any AI stack into an editable vector diagram
+                  </h3>
+                  <p className="mt-1.5 text-sm text-slate-600 dark:text-slate-400 leading-relaxed max-w-xl">
+                    Generate sanitized multi-layer &lt;g&gt; SVG schematics directly from your configured providers. Toggle individual architecture layers, edit labels inline, and export clean .svg files for technical specs.
+                  </p>
+                </div>
+
+                <button
+                  type="button"
+                  onClick={() => onEnterWorkspace('studio')}
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-indigo-600 dark:text-indigo-400 bg-indigo-50 dark:bg-indigo-500/10 rounded-lg hover:bg-indigo-100 dark:hover:bg-indigo-500/20 transition-colors whitespace-nowrap shrink-0 self-start"
+                >
+                  <Layers className="w-3.5 h-3.5" />
+                  Open Layer Studio
                 </button>
               </div>
 
-              {assignments.length === 0 ? (
-                <div className="py-10 text-center text-xs text-slate-500 dark:text-slate-400">
-                  No provider hops configured yet. Add providers from the Directory or Stack Builder.
+              {/* Interactive Layered Stack Diagram Preview */}
+              <div className="mt-5 p-4 rounded-xl bg-slate-50 dark:bg-[#101318] border border-slate-200/80 dark:border-[#262B36] flex flex-col sm:flex-row items-center justify-between gap-5">
+                <div className="space-y-2 w-full sm:w-44 shrink-0">
+                  <div className="text-[11px] font-semibold text-slate-500 dark:text-slate-400">
+                    Interactive SVG Layers
+                  </div>
+                  {(
+                    [
+                      ['all', 'All Vector Layers (3)'],
+                      ['routing', 'Failover Router <g>'],
+                      ['providers', 'Gateway Nodes <g>']
+                    ] as const
+                  ).map(([id, label]) => (
+                    <button
+                      key={id}
+                      type="button"
+                      onClick={() => setActiveLayerPreview(id)}
+                      className={`w-full text-left px-3 py-1.5 rounded-lg text-xs font-medium transition-colors ${
+                        activeLayerPreview === id
+                          ? 'bg-indigo-600 text-white'
+                          : 'bg-white dark:bg-[#16191F] border border-slate-200 dark:border-[#262B36] text-slate-700 dark:text-slate-300 hover:border-indigo-400'
+                      }`}
+                    >
+                      {label}
+                    </button>
+                  ))}
                 </div>
-              ) : (
-                <div className="space-y-4 tabular-nums">
-                  {[...assignments]
-                    .sort((a, b) => a.priority - b.priority)
-                    .slice(0, 5)
-                    .map((hop, idx) => {
+
+                <div className="flex-1 w-full grid grid-cols-3 gap-2.5 items-center animate-float-gentle">
+                  <div
+                    className={`p-3 rounded-xl border transition-all duration-300 ${
+                      activeLayerPreview === 'providers'
+                        ? 'opacity-35 scale-95'
+                        : 'bg-white dark:bg-[#16191F] border-slate-200 dark:border-[#262B36]'
+                    }`}
+                  >
+                    <div className="text-[10px] font-mono text-slate-400">&lt;g id=&quot;edge&quot;&gt;</div>
+                    <div className="mt-1 text-xs font-semibold text-slate-900 dark:text-white">Client SDK</div>
+                    <div className="text-[11px] text-slate-500">Retry &amp; Auth</div>
+                  </div>
+                  <div
+                    className={`p-3 rounded-xl border transition-all duration-300 ${
+                      activeLayerPreview === 'providers'
+                        ? 'opacity-35 scale-95'
+                        : 'bg-indigo-50/70 dark:bg-indigo-950/30 border-indigo-300 dark:border-indigo-700/60'
+                    }`}
+                  >
+                    <div className="text-[10px] font-mono text-indigo-600 dark:text-indigo-400">&lt;g id=&quot;router&quot;&gt;</div>
+                    <div className="mt-1 text-xs font-semibold text-slate-900 dark:text-white">429 Rotator</div>
+                    <div className="text-[11px] text-slate-500">Priority Chain</div>
+                  </div>
+                  <div
+                    className={`p-3 rounded-xl border transition-all duration-300 ${
+                      activeLayerPreview === 'routing'
+                        ? 'opacity-35 scale-95'
+                        : 'bg-emerald-50/60 dark:bg-emerald-950/25 border-emerald-300 dark:border-emerald-700/60'
+                    }`}
+                  >
+                    <div className="text-[10px] font-mono text-emerald-600 dark:text-emerald-400">&lt;g id=&quot;nodes&quot;&gt;</div>
+                    <div className="mt-1 text-xs font-semibold text-slate-900 dark:text-white">Free Gateways</div>
+                    <div className="text-[11px] text-slate-500">{assignments.length} Active Hops</div>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        {/* 3. How It Works (3-Step Clean Editorial Flow) */}
+        <section className="border-y border-slate-200 dark:border-[#242934] py-8 grid grid-cols-1 md:grid-cols-3 gap-6">
+          {[
+            {
+              num: '01. Select Verified Gateways',
+              desc: 'Filter Groq, Cerebras, Google AI Studio, and OpenRouter by RPM, context window, and live endpoint reachability.',
+              action: 'Open Directory',
+              tab: 'directory' as const
+            },
+            {
+              num: '02. Chain & Probe Failover',
+              desc: 'Order priority hops, test live failover with ephemeral in-memory keys, and commit versioned stack snapshots.',
+              action: 'Open Stack Builder',
+              tab: 'builder' as const
+            },
+            {
+              num: '03. Export Code & Vector Docs',
+              desc: 'Download Python 429 rotators, .env secrets templates, IDE MCP files, and editable Nano Banana 3 SVG schematics.',
+              action: 'Open Layer Studio',
+              tab: 'studio' as const
+            }
+          ].map((step) => (
+            <div key={step.num} className="flex flex-col justify-between space-y-3">
+              <div>
+                <div className="text-xs font-mono text-indigo-600 dark:text-indigo-400">{step.num}</div>
+                <p className="mt-1.5 text-sm text-slate-700 dark:text-slate-300 leading-relaxed">{step.desc}</p>
+              </div>
+              <button
+                type="button"
+                onClick={() => onEnterWorkspace(step.tab)}
+                className="text-xs font-semibold text-slate-900 dark:text-white hover:text-indigo-600 dark:hover:text-indigo-400 inline-flex items-center gap-1 w-fit"
+              >
+                {step.action}
+                <ArrowRight className="w-3.5 h-3.5" />
+              </button>
+            </div>
+          ))}
+        </section>
+
+        {/* 4. Live Provider Telemetry & Active Stack Proof */}
+        <section className="space-y-4">
+          <div>
+            <div className="text-xs font-medium text-indigo-600 dark:text-indigo-400">
+              Live catalog telemetry
+            </div>
+            <h2 className="mt-1 text-xl font-bold tracking-tight text-slate-900 dark:text-white">
+              Real-time free-tier rate allowances &amp; your active chain
+            </h2>
+          </div>
+
+          <div className="grid grid-cols-1 xl:grid-cols-12 gap-5">
+            {/* Left: Provider Capacity Chart */}
+            <div className="xl:col-span-7 bg-white dark:bg-[#16191F] border border-slate-200 dark:border-[#262B36] rounded-xl p-5 flex flex-col justify-between">
+              <div className="flex flex-wrap items-center justify-between gap-3 mb-5">
+                <div className="flex items-center gap-2">
+                  <BarChart3 className="w-4 h-4 text-slate-500 dark:text-slate-400" />
+                  <h3 className="text-sm font-semibold text-slate-900 dark:text-white">
+                    Provider Free-Tier Rate Allowance
+                  </h3>
+                </div>
+
+                <div className="flex items-center gap-1 p-1 bg-slate-100 dark:bg-[#101318] border border-slate-200 dark:border-[#262B36] rounded-lg">
+                  <button
+                    type="button"
+                    onClick={() => setMetricView('rpm')}
+                    className={`px-2.5 py-1 text-xs font-medium rounded-md transition-colors ${
+                      metricView === 'rpm'
+                        ? 'bg-indigo-600 text-white'
+                        : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
+                    }`}
+                  >
+                    RPM Limit
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setMetricView('rpd')}
+                    className={`px-2.5 py-1 text-xs font-medium rounded-md transition-colors ${
+                      metricView === 'rpd'
+                        ? 'bg-indigo-600 text-white'
+                        : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
+                    }`}
+                  >
+                    Daily RPD
+                  </button>
+                </div>
+              </div>
+
+              <div className="h-56 flex items-end gap-2 sm:gap-3 pt-4 pb-2 border-b border-slate-100 dark:border-[#242934] tabular-nums">
+                {chartProviders.map((p) => {
+                  const value = metricView === 'rpm' ? p.rpmLimit : p.rpdLimit ?? 0;
+                  const pct = Math.max(8, Math.round((value / chartMax) * 100));
+                  const isPermanent = p.tierCategory === 'permanent';
+                  return (
+                    <button
+                      key={p.id}
+                      type="button"
+                      onClick={() => onSelectProvider(p.id)}
+                      title={`${p.name}: ${value.toLocaleString()} ${metricView.toUpperCase()} — click to inspect`}
+                      className="flex-1 h-full flex flex-col justify-end items-center group focus:outline-none"
+                    >
+                      <span className="text-[10px] font-mono text-slate-400 dark:text-slate-500 mb-1 opacity-0 group-hover:opacity-100 transition-opacity">
+                        {value >= 1000 ? `${(value / 1000).toFixed(1)}k` : value}
+                      </span>
+                      <div
+                        style={{ height: `${pct}%` }}
+                        className={`w-full max-w-[38px] rounded-t-md transition-opacity group-hover:opacity-85 ${
+                          isPermanent
+                            ? 'bg-emerald-500/85 dark:bg-emerald-500/80'
+                            : p.tierCategory === 'renewable'
+                              ? 'bg-indigo-500/85 dark:bg-indigo-500/80'
+                              : 'bg-amber-500/85 dark:bg-amber-500/80'
+                        }`}
+                      />
+                    </button>
+                  );
+                })}
+              </div>
+
+              <div className="grid grid-cols-10 gap-1 pt-2 text-center">
+                {chartProviders.map((p) => (
+                  <div
+                    key={p.id}
+                    className="text-[10px] font-mono text-slate-500 dark:text-slate-400 truncate"
+                    title={p.name}
+                  >
+                    {p.name.split(' ')[0]}
+                  </div>
+                ))}
+              </div>
+
+              <div className="mt-4 flex flex-wrap items-center justify-center gap-5 text-xs text-slate-500 dark:text-slate-400">
+                <span className="inline-flex items-center gap-1.5">
+                  <span className="w-2.5 h-2.5 rounded-full bg-emerald-500" />
+                  Permanent Free
+                </span>
+                <span className="inline-flex items-center gap-1.5">
+                  <span className="w-2.5 h-2.5 rounded-full bg-indigo-500" />
+                  Renewable Credits
+                </span>
+                <span className="inline-flex items-center gap-1.5">
+                  <span className="w-2.5 h-2.5 rounded-full bg-amber-500" />
+                  Starter Trial
+                </span>
+              </div>
+            </div>
+
+            {/* Right: Active Stack Allocation */}
+            <div className="xl:col-span-5 bg-white dark:bg-[#16191F] border border-slate-200 dark:border-[#262B36] rounded-xl p-5 flex flex-col justify-between">
+              <div>
+                <div className="flex items-center justify-between mb-4">
+                  <div className="flex items-center gap-2">
+                    <Cpu className="w-4 h-4 text-slate-500 dark:text-slate-400" />
+                    <h3 className="text-sm font-semibold text-slate-900 dark:text-white">
+                      Active Stack Chain Allocation
+                    </h3>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => onEnterWorkspace('builder')}
+                    className="text-xs font-medium text-indigo-600 dark:text-indigo-400 hover:underline"
+                  >
+                    Edit Chain
+                  </button>
+                </div>
+
+                {assignments.length === 0 ? (
+                  <div className="py-10 text-center text-xs text-slate-500 dark:text-slate-400">
+                    No provider hops configured yet. Add providers from the Directory or Stack Builder.
+                  </div>
+                ) : (
+                  <div className="space-y-4 tabular-nums">
+                    {activeHops.slice(0, 5).map((hop, idx) => {
                       const p = PROVIDER_BY_ID.get(hop.providerId);
                       const rpd = p?.rpdLimit ?? 500;
                       const sharePct =
@@ -457,53 +945,63 @@ export function StorefrontViews({
                         </div>
                       );
                     })}
-                </div>
-              )}
-            </div>
+                  </div>
+                )}
+              </div>
 
-            <div className="mt-5 pt-4 border-t border-slate-100 dark:border-[#242934] flex items-center justify-between text-xs text-slate-500 dark:text-slate-400">
-              <span>Export .env, Python 429 rotator, or SVG diagram</span>
+              <div className="mt-5 pt-4 border-t border-slate-100 dark:border-[#242934] flex items-center justify-between text-xs text-slate-500 dark:text-slate-400">
+                <span>Export .env, Python 429 rotator, or SVG diagram</span>
+                <button
+                  type="button"
+                  onClick={() => onEnterWorkspace('studio')}
+                  className="font-medium text-indigo-600 dark:text-indigo-400 hover:underline whitespace-nowrap"
+                >
+                  Layer Studio →
+                </button>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        {/* 5. Closing Conversion Callout */}
+        <section className="bg-white dark:bg-[#16191F] border border-slate-200 dark:border-[#262B36] rounded-2xl p-6 sm:p-8 flex flex-col lg:flex-row lg:items-center justify-between gap-6">
+          <div className="max-w-2xl">
+            <h2 className="text-xl sm:text-2xl font-bold tracking-tight text-slate-900 dark:text-white">
+              Ready to ship on resilient free AI capacity?
+            </h2>
+            <p className="mt-1.5 text-sm text-slate-600 dark:text-slate-400">
+              Start building immediately with no credit card required, or sign in with Google to save cloud stacks, run live probes, and sync Nano Banana 3 diagrams.
+            </p>
+          </div>
+          <div className="flex flex-wrap items-center gap-3 shrink-0">
+            {onOpenPricing && (
               <button
                 type="button"
-                onClick={() => onEnterWorkspace('studio')}
-                className="font-medium text-indigo-600 dark:text-indigo-400 hover:underline whitespace-nowrap"
+                onClick={onOpenPricing}
+                className="px-4 py-2.5 text-xs font-medium text-slate-700 dark:text-slate-200 bg-white dark:bg-[#101318] border border-slate-200 dark:border-[#262B36] rounded-xl hover:bg-slate-50 dark:hover:bg-white/5 transition-colors whitespace-nowrap"
               >
-                Layer Studio →
+                Compare Plans &amp; Quotas
               </button>
-            </div>
+            )}
+            {!isSignedIn && (
+              <button
+                type="button"
+                onClick={onRequireSignIn}
+                className="px-4 py-2.5 text-xs font-semibold text-slate-800 dark:text-white bg-slate-100 dark:bg-[#232834] rounded-xl hover:bg-slate-200 dark:hover:bg-[#2B3140] transition-colors whitespace-nowrap"
+              >
+                Sign in with Google
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => onEnterWorkspace('builder')}
+              className="inline-flex items-center gap-1.5 px-5 py-2.5 text-xs font-semibold text-white bg-indigo-600 hover:bg-indigo-700 rounded-xl transition-colors whitespace-nowrap"
+            >
+              Open Stack Builder
+              <ArrowRight className="w-3.5 h-3.5" />
+            </button>
           </div>
-        </div>
-
-        {/* 3 Core Product Pillars */}
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-          <div className="bg-white dark:bg-[#16191F] border border-slate-200 dark:border-[#262B36] rounded-xl p-5">
-            <div className="text-xs font-mono text-indigo-600 dark:text-indigo-400">01. Provider Intelligence</div>
-            <h3 className="mt-1.5 text-base font-semibold text-slate-900 dark:text-white">
-              Verified Limits &amp; Gateway Health
-            </h3>
-            <p className="mt-1.5 text-xs text-slate-600 dark:text-slate-400 leading-relaxed">
-              Filter permanent free tiers, renewable credits, and retired Graveyard APIs. Run allowlisted HTTPS probes with strict DNS validation.
-            </p>
-          </div>
-          <div className="bg-white dark:bg-[#16191F] border border-slate-200 dark:border-[#262B36] rounded-xl p-5">
-            <div className="text-xs font-mono text-indigo-600 dark:text-indigo-400">02. Stack Builder &amp; Cost Lab</div>
-            <h3 className="mt-1.5 text-base font-semibold text-slate-900 dark:text-white">
-              Failover Testing &amp; Version Control
-            </h3>
-            <p className="mt-1.5 text-xs text-slate-600 dark:text-slate-400 leading-relaxed">
-              Assemble multi-provider priority chains, test endpoints with ephemeral keys, model monthly savings, commit versions, and export SDK configs.
-            </p>
-          </div>
-          <div className="bg-white dark:bg-[#16191F] border border-slate-200 dark:border-[#262B36] rounded-xl p-5">
-            <div className="text-xs font-mono text-indigo-600 dark:text-indigo-400">03. Architecture Layer Studio</div>
-            <h3 className="mt-1.5 text-base font-semibold text-slate-900 dark:text-white">
-              Editable SVG Vector Schematics
-            </h3>
-            <p className="mt-1.5 text-xs text-slate-600 dark:text-slate-400 leading-relaxed">
-              Generate layered vector diagrams with Nano Banana 3, sanitize safely in-browser, toggle &lt;g&gt; layers, edit text inline, and export .svg.
-            </p>
-          </div>
-        </div>
+        </section>
       </div>
     );
   }
