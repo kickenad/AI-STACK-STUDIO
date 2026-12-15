@@ -196,16 +196,7 @@ export function ProviderDirectoryView({
             Providers
           </h1>
           <p className="mt-1 text-sm text-slate-600 dark:text-slate-400">
-            Manage free AI provider intelligence from{' '}
-            <a
-              href="https://github.com/RitOnchain/awesome-free-ai-apis"
-              target="_blank"
-              rel="noreferrer"
-              className="text-indigo-600 dark:text-indigo-400 hover:underline font-medium"
-            >
-              RitOnchain/awesome-free-ai-apis
-            </a>{' '}
-            and test gateway reachability. Click any card to inspect models and probe live status.
+            Explore verified free AI gateways, compare rate limits, and probe live endpoint reachability. Click any card to inspect models and test availability.
           </p>
         </div>
         <div className="flex items-center gap-3 text-xs text-slate-500 dark:text-slate-400 tabular-nums shrink-0">

@@ -108,7 +108,7 @@ export function createApp(deps: AppDependencies = {}): { app: Express; db: Datab
 
     res.json({
       ok: storage.integrityOk,
-      service: 'AI Stack Studio API',
+      service: "RAJIB'S AI STACK API",
       uptimeSeconds: Math.floor(process.uptime()),
       timestamp: new Date().toISOString(),
       geminiConfigured: Boolean(process.env.GEMINI_API_KEY && process.env.GEMINI_API_KEY !== 'MY_GEMINI_API_KEY'),
@@ -888,13 +888,13 @@ async function startServer() {
   }
 
   app.listen(port, '0.0.0.0', () => {
-    console.log(`AI Stack Studio server listening on port ${port}`);
+    console.log(`RAJIB'S AI STACK server listening on port ${port}`);
   });
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   startServer().catch((err) => {
-    console.error('Failed to start AI Stack Studio server:', err);
+    console.error("Failed to start RAJIB'S AI STACK server:", err);
     process.exit(1);
   });
 }

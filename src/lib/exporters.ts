@@ -32,7 +32,7 @@ export function generateStackExport(
   if (preset === 'env-template') {
     const lines = [
       `# ${stackName} — Free AI Stack Environment Template`,
-      `# Source catalog: RitOnchain/awesome-free-ai-apis`,
+      `# Exported from RAJIB'S AI STACK`,
       ''
     ];
     sorted.forEach((a, idx) => {

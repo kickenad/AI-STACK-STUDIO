@@ -1,6 +1,9 @@
 import Database from 'better-sqlite3';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
+
+type TaggedDatabase = Database.Database & { __resolvedDbPath?: string; __fallbackUsed?: boolean };
 
 export interface Migration {
   version: number;
@@ -141,23 +144,42 @@ const MIGRATIONS: Migration[] = [
   }
 ];
 
-export function openDatabase(dbPath?: string): Database.Database {
-  const resolved = dbPath ?? process.env.DATABASE_PATH ?? './data/studio.db';
-  if (resolved !== ':memory:') {
-    const dir = path.dirname(path.resolve(resolved));
+function initSqliteHandle(targetPath: string): TaggedDatabase {
+  if (targetPath !== ':memory:') {
+    const dir = path.dirname(path.resolve(targetPath));
     if (!fs.existsSync(dir)) {
       fs.mkdirSync(dir, { recursive: true });
     }
   }
-
-  const db = new Database(resolved);
+  const db = new Database(targetPath) as TaggedDatabase;
   db.pragma('journal_mode = WAL');
   db.pragma('synchronous = NORMAL');
   db.pragma('busy_timeout = 5000');
   db.pragma('foreign_keys = ON');
-
   runMigrations(db);
+  db.__resolvedDbPath = targetPath;
   return db;
+}
+
+export function openDatabase(dbPath?: string): Database.Database {
+  const requested = dbPath ?? process.env.DATABASE_PATH ?? './data/studio.db';
+  if (requested === ':memory:') {
+    return initSqliteHandle(':memory:');
+  }
+
+  try {
+    const db = initSqliteHandle(requested);
+    db.__fallbackUsed = false;
+    return db;
+  } catch (err) {
+    const fallbackPath = path.join(os.tmpdir(), 'ai-stack-studio.db');
+    console.warn(
+      `Unable to open SQLite at "${requested}" (${(err as Error).message}); falling back to "${fallbackPath}".`
+    );
+    const db = initSqliteHandle(fallbackPath);
+    db.__fallbackUsed = true;
+    return db;
+  }
 }
 
 export function runMigrations(db: Database.Database): void {
@@ -190,17 +212,20 @@ export function runMigrations(db: Database.Database): void {
 }
 
 export function getStorageDiagnostics(db: Database.Database) {
-  const dbPath = process.env.DATABASE_PATH || './data/studio.db';
+  const tagged = db as TaggedDatabase;
+  const dbPath = tagged.__resolvedDbPath || process.env.DATABASE_PATH || './data/studio.db';
   const billingEnv = process.env.BILLING_ENV === 'production' ? 'production' : 'sandbox';
   const allowEphemeral = process.env.ALLOW_EPHEMERAL_SQLITE !== 'false';
-  const isDefaultRelativePath = dbPath === './data/studio.db' || dbPath === 'data/studio.db';
+  const isDefaultRelativePath =
+    Boolean(tagged.__fallbackUsed) || dbPath === './data/studio.db' || dbPath === 'data/studio.db';
   const integrity = db.pragma('integrity_check', { simple: true }) as string;
   const migrationCount = (
     db.prepare('SELECT COUNT(*) as c FROM schema_migrations').get() as { c: number }
   ).c;
 
-  const storageWarning =
-    billingEnv === 'production' && isDefaultRelativePath && !allowEphemeral
+  const storageWarning = tagged.__fallbackUsed
+    ? `Configured DATABASE_PATH was not writable; running SQLite in temporary storage (${dbPath}).`
+    : billingEnv === 'production' && isDefaultRelativePath && !allowEphemeral
       ? 'Production billing requires a persistent volume mounted at DATABASE_PATH.'
       : isDefaultRelativePath
         ? 'Running SQLite at default local path; mount a persistent volume at DATABASE_PATH for production durability.'

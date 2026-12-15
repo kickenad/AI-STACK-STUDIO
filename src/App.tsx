@@ -441,7 +441,7 @@ export default function App() {
               </div>
               {!sidebarCollapsed && (
                 <span className="font-display text-[15px] font-bold tracking-tight text-slate-900 dark:text-white truncate">
-                  AI Stack Studio
+                  RAJIB&apos;S AI STACK
                 </span>
               )}
             </button>
@@ -907,15 +907,7 @@ export default function App() {
         {/* Quiet Workspace Footer */}
         <footer className="border-t border-slate-200 dark:border-[#242934] bg-white dark:bg-[#14171D] px-6 lg:px-8 py-4 text-xs text-slate-500 dark:text-slate-400 flex flex-col sm:flex-row items-center justify-between gap-3">
           <div>
-            AI Stack Studio · Free AI provider catalog attributed to{' '}
-            <a
-              href="https://github.com/RitOnchain/awesome-free-ai-apis"
-              target="_blank"
-              rel="noreferrer"
-              className="text-indigo-600 dark:text-indigo-400 hover:underline"
-            >
-              RitOnchain/awesome-free-ai-apis
-            </a>
+            RAJIB&apos;S AI STACK · Multi-Provider Free AI Infrastructure Workspace
           </div>
           <div className="flex items-center gap-5">
             <button type="button" onClick={() => navigate('pricing')} className="hover:text-slate-900 dark:hover:text-white">

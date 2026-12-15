@@ -64,7 +64,7 @@ const CHANGELOG_ENTRIES = [
   },
   {
     date: '2026-12-06',
-    title: 'Curated RitOnchain/awesome-free-ai-apis Intelligence Catalog',
+    title: 'Curated Free AI Gateway Intelligence Catalog',
     summary:
       'Added permanent free tiers, renewable credits, trial limits, and Graveyard retirement tracking across 15+ major LLM gateways.'
   }
@@ -148,7 +148,7 @@ export function StorefrontViews({
   }, [providers, assignments, dailyReqsSlider]);
 
   const codePreview = useMemo(() => {
-    const raw = generateStackExport('AI Stack Studio Chain', assignments, snippetTab);
+    const raw = generateStackExport("RAJIB'S AI STACK Chain", assignments, snippetTab);
     return raw.split('\n').slice(0, 11).join('\n');
   }, [assignments, snippetTab]);
 
@@ -200,12 +200,8 @@ export function StorefrontViews({
         <section className="grid grid-cols-1 xl:grid-cols-12 gap-8 items-stretch">
           <div className="xl:col-span-6 flex flex-col justify-between py-2 animate-studio-enter">
             <div>
-              <div className="flex flex-wrap items-center gap-2 text-xs text-slate-500 dark:text-slate-400">
-                <span className="font-medium text-indigo-600 dark:text-indigo-400">
-                  Free AI Infrastructure Workspace
-                </span>
-                <span aria-hidden="true">·</span>
-                <span className="font-mono text-[11px]">RitOnchain/awesome-free-ai-apis</span>
+              <div className="text-xs font-medium text-indigo-600 dark:text-indigo-400">
+                Multi-Provider Failover &amp; Vector Architecture
               </div>
 
               <h1 className="mt-4 text-3xl sm:text-4xl xl:text-[42px] font-bold tracking-tight leading-[1.12] text-slate-900 dark:text-white">
@@ -213,7 +209,7 @@ export function StorefrontViews({
               </h1>
 
               <p className="mt-4 text-[15px] leading-relaxed text-slate-600 dark:text-slate-400 max-w-2xl">
-                Relying on a single free AI key stalls your product the moment rate limits spike, while paid frontier endpoints burn budget before launch. AI Stack Studio turns {overviewStats.activeCount} verified free gateways into an automatic failover chain—complete with live endpoint probes, ready-to-paste SDK code, and editable architecture diagrams.
+                Relying on a single free AI key stalls your product the moment rate limits spike, while paid frontier endpoints burn budget before launch. RAJIB&apos;S AI STACK turns {overviewStats.activeCount} verified free gateways into an automatic failover chain—complete with live endpoint probes, ready-to-paste SDK code, and editable architecture diagrams.
               </p>
 
               <div className="mt-6 flex flex-wrap items-center gap-3">
@@ -478,7 +474,7 @@ export function StorefrontViews({
           <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3">
             <div>
               <div className="text-xs font-medium text-indigo-600 dark:text-indigo-400">
-                Why teams choose AI Stack Studio
+                Why teams choose RAJIB&apos;S AI STACK
               </div>
               <h2 className="mt-1 text-2xl font-bold tracking-tight text-slate-900 dark:text-white">
                 Built to eliminate rate-limit outages, stale docs, and wasted API spend.
@@ -1188,7 +1184,7 @@ export function StorefrontViews({
         <div className="border-b border-slate-200 dark:border-[#262B36] pb-5">
           <h1 className="text-2xl font-bold text-slate-900 dark:text-white">Service Status &amp; Changelog</h1>
           <p className="mt-1 text-sm text-slate-600 dark:text-slate-400">
-            Live infrastructure diagnostics from the AI Stack Studio backend and recent platform updates.
+            Live infrastructure diagnostics from the RAJIB&apos;S AI STACK backend and recent platform updates.
           </p>
         </div>
 
@@ -1342,7 +1338,7 @@ export function StorefrontViews({
         <div className="border border-slate-200 dark:border-[#262B36] rounded-xl bg-white dark:bg-[#16191F] p-6 text-sm text-slate-700 dark:text-slate-300 space-y-3 leading-relaxed">
           <h2 className="text-base font-semibold text-slate-900 dark:text-white">Terms of Service</h2>
           <p>
-            AI Stack Studio provides developer tooling, fair-use endpoint health verification, configuration exporters, and vector architecture generation. Users are responsible for complying with each third-party AI provider&apos;s terms of service and rate limits.
+            RAJIB&apos;S AI STACK provides developer tooling, fair-use endpoint health verification, configuration exporters, and vector architecture generation. Users are responsible for complying with each third-party AI provider&apos;s terms of service and rate limits.
           </p>
           <p>
             Automated abuse, credential stuffing, or attempts to circumvent metered fair-use quotas may result in account suspension.
