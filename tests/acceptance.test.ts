@@ -83,11 +83,11 @@ describe('AI Stack Studio — Commercial Acceptance Suite', () => {
     fs.rmSync(tmpDir, { recursive: true, force: true });
   });
 
-  it('1. SQLite migrations are idempotent and state survives restart', () => {
+  it('1. SQLite migrations are idempotent and state survives restart', async () => {
     const fileDb = path.join(tmpDir, 'restart.db');
     const db1 = openDatabase(fileDb);
     runMigrations(db1); // second call must be a no-op
-    processPaddleWebhook(
+    await processPaddleWebhook(
       db1,
       {
         event_id: 'evt_persist_1',
@@ -103,35 +103,35 @@ describe('AI Stack Studio — Commercial Acceptance Suite', () => {
     db1.close();
 
     const db2 = openDatabase(fileDb);
-    const ent = getEffectiveEntitlements(db2, 'user_persist', 'production');
+    const ent = await getEffectiveEntitlements(db2, 'user_persist', 'production');
     expect(ent.plan).toBe('pro');
     expect(ent.status).toBe('active');
     db2.close();
   });
 
-  it('2. Atomic quota reservation enforces concurrency, releases failures, and blocks exhausted quotas', () => {
+  it('2. Atomic quota reservation enforces concurrency, releases failures, and blocks exhausted quotas', async () => {
     const memDb = openDatabase(':memory:');
     // Free plan: monthlyDiagrams = 2, maxConcurrentJobs = 1
-    const r1 = reserveQuota(memDb, 'u_quota', 'diagram', 1, 'sandbox');
+    const r1 = await reserveQuota(memDb, 'u_quota', 'diagram', 1, 'sandbox');
     expect(r1.ok).toBe(true);
 
     // Concurrent second request must fail with 429 concurrency limit
-    const rConcurrent = reserveQuota(memDb, 'u_quota', 'diagram', 1, 'sandbox');
+    const rConcurrent = await reserveQuota(memDb, 'u_quota', 'diagram', 1, 'sandbox');
     expect(rConcurrent.ok).toBe(false);
     expect(rConcurrent.httpStatus).toBe(429);
 
     // Release r1 -> zero net usage consumed
-    releaseReservation(memDb, r1.reservationId!);
-    expect(getEffectiveEntitlements(memDb, 'u_quota', 'sandbox').usage.diagramGenerationsUsed).toBe(0);
+    await releaseReservation(memDb, r1.reservationId!);
+    expect((await getEffectiveEntitlements(memDb, 'u_quota', 'sandbox')).usage.diagramGenerationsUsed).toBe(0);
 
     // Commit 2 diagram credits
-    const c1 = reserveQuota(memDb, 'u_quota', 'diagram', 1, 'sandbox');
-    commitReservation(memDb, c1.reservationId!);
-    const c2 = reserveQuota(memDb, 'u_quota', 'diagram', 1, 'sandbox');
-    commitReservation(memDb, c2.reservationId!);
+    const c1 = await reserveQuota(memDb, 'u_quota', 'diagram', 1, 'sandbox');
+    await commitReservation(memDb, c1.reservationId!);
+    const c2 = await reserveQuota(memDb, 'u_quota', 'diagram', 1, 'sandbox');
+    await commitReservation(memDb, c2.reservationId!);
 
     // Third diagram must return 402 QUOTA_EXCEEDED
-    const c3 = reserveQuota(memDb, 'u_quota', 'diagram', 1, 'sandbox');
+    const c3 = await reserveQuota(memDb, 'u_quota', 'diagram', 1, 'sandbox');
     expect(c3.ok).toBe(false);
     expect(c3.httpStatus).toBe(402);
     memDb.close();
@@ -204,7 +204,7 @@ describe('AI Stack Studio — Commercial Acceptance Suite', () => {
 
     // Sandbox isolation check
     const isoDb = openDatabase(':memory:');
-    processPaddleWebhook(
+    await processPaddleWebhook(
       isoDb,
       {
         event_id: 'evt_sbx_only',
@@ -213,8 +213,8 @@ describe('AI Stack Studio — Commercial Acceptance Suite', () => {
       },
       'sandbox'
     );
-    expect(getEffectiveEntitlements(isoDb, 'u_sbx', 'production').plan).toBe('free');
-    expect(getEffectiveEntitlements(isoDb, 'u_sbx', 'sandbox').plan).toBe('team');
+    expect((await getEffectiveEntitlements(isoDb, 'u_sbx', 'production')).plan).toBe('free');
+    expect((await getEffectiveEntitlements(isoDb, 'u_sbx', 'sandbox')).plan).toBe('team');
     expect(verifyPaddleSignature(payload, sig, process.env.PADDLE_WEBHOOK_SECRET!)).toBe(true);
     isoDb.close();
   });

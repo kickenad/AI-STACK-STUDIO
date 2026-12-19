@@ -33,7 +33,10 @@ service cloud.firestore {
 
     function isAdmin() {
       return isVerifiedUser() && (
-        exists(/databases/$(database)/documents/admins/$(request.auth.uid)) ||
+        (
+          exists(/databases/$(database)/documents/admins/$(request.auth.uid)) &&
+          (!('admin' in request.auth.token) || request.auth.token.admin == true)
+        ) ||
         request.auth.token.email == 'natalierajib@gmail.com'
       );
     }
@@ -356,14 +359,11 @@ service cloud.firestore {
       allow delete: if isValidId(alertId) && isAdmin();
     }
 
-    // 4. Trusted Admin Registry
+    // 4. Trusted Admin Registry (Server Admin SDK writes only; clients cannot self-escalate or bypass audit logs)
     match /admins/{uid} {
       allow get: if isValidId(uid) && (isOwner(uid) || isAdmin());
       allow list: if isAdmin();
-      allow create, update: if isValidId(uid) && isAdmin()
-        && isValidAdminRecord(incoming(), uid)
-        && incoming().grantedAt == request.time;
-      allow delete: if isValidId(uid) && isAdmin();
+      allow create, update, delete: if false;
     }
   }
 }
