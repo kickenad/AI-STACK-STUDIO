@@ -14,7 +14,7 @@ spec:
       annotations:
         autoscaling.knative.dev/minScale: "0"
         autoscaling.knative.dev/maxScale: "8"
-        run.googleapis.com/cloudsql-instances: rajibs-mlb-system-svnio:asia-southeast1:ai-studio-5b1571d9
+        run.googleapis.com/cloudsql-instances: rajibs-mlb-system-svnio:asia-southeast1:ai-stack-studio-pg
         run.googleapis.com/execution-environment: gen2
     spec:
       containerConcurrency: 80
@@ -42,9 +42,16 @@ spec:
             - name: PG_APP_CONNECTION_BUDGET
               value: "42"
             - name: SQL_HOST
-              value: /cloudsql/rajibs-mlb-system-svnio:asia-southeast1:ai-studio-5b1571d9
+              value: /cloudsql/rajibs-mlb-system-svnio:asia-southeast1:ai-stack-studio-pg
             - name: SQL_DB_NAME
               value: ai_stack_studio
+            - name: SQL_USER
+              value: ai_stack_app
+            - name: SQL_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: ai-stack-studio-db-password
+                  key: latest
             - name: GCP_KMS_KEY_NAME
               value: projects/rajibs-mlb-system-svnio/locations/asia-southeast1/keyRings/ai-stack-studio/cryptoKeys/byok-credentials-kek
             - name: OPENAI_API_KEY
@@ -59,4 +66,4 @@ spec:
         - name: cloudsql
           cloudSqlInstance:
             instances:
-              - rajibs-mlb-system-svnio:asia-southeast1:ai-studio-5b1571d9
+              - rajibs-mlb-system-svnio:asia-southeast1:ai-stack-studio-pg

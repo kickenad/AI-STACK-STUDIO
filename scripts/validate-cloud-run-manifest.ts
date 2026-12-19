@@ -13,7 +13,7 @@ import {
 
 export const EXPECTED_GCP_PROJECT = 'rajibs-mlb-system-svnio';
 export const EXPECTED_GCP_REGION = 'asia-southeast1';
-export const EXPECTED_CLOUDSQL_CONNECTION = 'rajibs-mlb-system-svnio:asia-southeast1:ai-studio-5b1571d9';
+export const EXPECTED_CLOUDSQL_CONNECTION = 'rajibs-mlb-system-svnio:asia-southeast1:ai-stack-studio-pg';
 
 export interface ManifestValidationOptions {
   manifestPath?: string;

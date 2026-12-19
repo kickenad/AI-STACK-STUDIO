@@ -45,7 +45,7 @@ function buildManifestYaml(overrides: {
   const pgPoolMax = overrides.pgPoolMax ?? '5';
   const maxInstances = overrides.maxInstances ?? '8';
   const appBudget = overrides.appBudget ?? '42';
-  const sqlInstance = overrides.cloudSqlInstance ?? 'rajibs-mlb-system-svnio:asia-southeast1:ai-studio-5b1571d9';
+  const sqlInstance = overrides.cloudSqlInstance ?? 'rajibs-mlb-system-svnio:asia-southeast1:ai-stack-studio-pg';
 
   return `
 apiVersion: serving.knative.dev/v1
