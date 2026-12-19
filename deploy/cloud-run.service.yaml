@@ -22,7 +22,7 @@ spec:
       serviceAccountName: ai-stack-studio-runtime@rajibs-mlb-system-svnio.iam.gserviceaccount.com
       containers:
         - name: ai-stack-studio-api
-          image: asia-southeast1-docker.pkg.dev/rajibs-mlb-system-svnio/ai-stack-studio/app:ef5e3ca
+          image: asia-southeast1-docker.pkg.dev/rajibs-mlb-system-svnio/ai-stack-studio/app:a5dc1f2
           ports:
             - name: http1
               containerPort: 8080
