@@ -45,7 +45,7 @@ import {
 import { ProviderDirectoryView, type ProviderWithLiveMeta } from './components/ProviderDirectoryView';
 import { ProviderBrandTile } from './components/ProviderBrandTile';
 import { StackBuilderView } from './components/StackBuilderView';
-import { OpenAIWorkspaceView } from './components/OpenAIWorkspaceView';
+import { OpenAIWorkspaceView, type OpenAIScreenId } from './components/OpenAIWorkspaceView';
 import { LayerStudioView } from './components/LayerStudioView';
 import { StorefrontViews, type HealthSnapshot } from './components/StorefrontViews';
 import {
@@ -112,8 +112,41 @@ const ROUTE_LABELS: Array<{ id: AppRoute; label: string; keywords: string }> = [
   { id: 'legal', label: 'Support & Policies', keywords: 'ticket terms privacy refund' }
 ];
 
+function readInitialRoute(): { route: AppRoute; screen?: OpenAIScreenId } {
+  if (typeof window === 'undefined') return { route: 'overview' };
+  const params = new URLSearchParams(window.location.search);
+  const hash = window.location.hash.replace(/^#\/?/, '').toLowerCase();
+  const viewParam = (params.get('view') || '').toLowerCase();
+  const screenParam = (params.get('screen') || '').toLowerCase() as OpenAIScreenId;
+  const validScreens: OpenAIScreenId[] = [
+    'connections',
+    'connect',
+    'credential-mode',
+    'models',
+    'validation',
+    'playground',
+    'fallback',
+    'usage',
+    'saved-configs',
+    'exports',
+    'demo'
+  ];
+  if (viewParam === 'openai' || hash.startsWith('openai')) {
+    const hashSub = hash.split('/')[1] as OpenAIScreenId | undefined;
+    const chosen = validScreens.includes(screenParam)
+      ? screenParam
+      : hashSub && validScreens.includes(hashSub)
+        ? hashSub
+        : 'connections';
+    return { route: 'openai', screen: chosen };
+  }
+  return { route: 'overview' };
+}
+
 export default function App() {
-  const [route, setRoute] = useState<AppRoute>('overview');
+  const initialLocation = useMemo(() => readInitialRoute(), []);
+  const [route, setRoute] = useState<AppRoute>(initialLocation.route);
+  const [openaiScreen, setOpenaiScreen] = useState<OpenAIScreenId>(initialLocation.screen ?? 'connections');
   const [selectedProviderId, setSelectedProviderId] = useState<string>(PROVIDER_CATALOG[0].id);
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
@@ -355,6 +388,7 @@ export default function App() {
 
   const operateNav: Array<{ id: AppRoute; label: string; icon: typeof LayoutDashboard }> = [
     { id: 'overview', label: 'Overview', icon: LayoutDashboard },
+    { id: 'openai', label: 'OpenAI Workspace', icon: Sparkles },
     { id: 'directory', label: 'Providers', icon: Database },
     { id: 'builder', label: 'Stack Builder', icon: GitBranch },
     { id: 'studio', label: 'Layer Studio', icon: Layers }
@@ -628,7 +662,36 @@ export default function App() {
           </div>
 
           {/* Right Header Controls */}
-          <div className="flex items-center gap-2.5 shrink-0">
+          <div className="flex items-center gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={() => {
+                setOpenaiScreen('connections');
+                navigate('openai');
+              }}
+              className={`inline-flex items-center gap-1.5 h-9 px-2.5 sm:px-3 text-xs font-semibold rounded-lg border transition-colors whitespace-nowrap ${
+                route === 'openai' && openaiScreen !== 'demo'
+                  ? 'bg-indigo-600 text-white border-indigo-600'
+                  : 'bg-indigo-50 dark:bg-indigo-950/50 text-indigo-700 dark:text-indigo-300 border-indigo-200 dark:border-indigo-800/60 hover:bg-indigo-100 dark:hover:bg-indigo-900/50'
+              }`}
+            >
+              <Sparkles className="w-3.5 h-3.5" />
+              <span>OpenAI</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setOpenaiScreen('demo');
+                navigate('openai');
+              }}
+              className={`hidden sm:inline-flex items-center gap-1.5 h-9 px-3 text-xs font-medium rounded-lg border transition-colors whitespace-nowrap ${
+                route === 'openai' && openaiScreen === 'demo'
+                  ? 'bg-emerald-600 text-white border-emerald-600'
+                  : 'bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300 border-emerald-200 dark:border-emerald-800/60 hover:bg-emerald-100 dark:hover:bg-emerald-900/40'
+              }`}
+            >
+              <span>Support Demo</span>
+            </button>
             <button
               type="button"
               onClick={() => setTheme((t) => (t === 'light' ? 'dark' : 'light'))}
@@ -759,7 +822,17 @@ export default function App() {
               providers={providers}
               assignments={assignments}
               isSignedIn={Boolean(user)}
-              onEnterWorkspace={(tab) => navigate(tab ?? 'directory')}
+              onEnterWorkspace={(tab) => {
+                if (tab === 'openai-demo') {
+                  setOpenaiScreen('demo');
+                  navigate('openai');
+                } else if (tab === 'openai') {
+                  setOpenaiScreen('connections');
+                  navigate('openai');
+                } else {
+                  navigate(tab ?? 'directory');
+                }
+              }}
               onSelectProvider={(id) => {
                 setSelectedProviderId(id);
                 navigate('directory');
@@ -829,6 +902,8 @@ export default function App() {
             <OpenAIWorkspaceView
               isSignedIn={Boolean(user)}
               onRequireSignIn={() => void handleSignIn()}
+              activeScreen={openaiScreen}
+              onSelectScreen={setOpenaiScreen}
             />
           )}
 

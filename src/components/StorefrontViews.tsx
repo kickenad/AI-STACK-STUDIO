@@ -42,7 +42,7 @@ interface StorefrontProps {
   providers: ProviderWithLiveMeta[];
   assignments: StackAssignment[];
   isSignedIn: boolean;
-  onEnterWorkspace: (tab?: 'directory' | 'builder' | 'studio') => void;
+  onEnterWorkspace: (tab?: 'directory' | 'builder' | 'studio' | 'openai' | 'openai-demo') => void;
   onSelectProvider: (providerId: string) => void;
   onStartPlan: (plan: PlanId, cycle: BillingCycle) => void;
   onRequireSignIn: () => void;
@@ -220,6 +220,21 @@ export function StorefrontViews({
                 >
                   Build Your Free Stack
                   <ArrowRight className="w-4 h-4" />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => onEnterWorkspace('openai')}
+                  className="inline-flex items-center gap-2 px-4 py-2.5 text-sm font-semibold text-emerald-700 dark:text-emerald-300 bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800/60 rounded-xl hover:bg-emerald-100 dark:hover:bg-emerald-900/40 transition-colors whitespace-nowrap"
+                >
+                  OpenAI Workspace (BYOK)
+                  <ArrowRight className="w-4 h-4" />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => onEnterWorkspace('openai-demo')}
+                  className="inline-flex items-center gap-2 px-4 py-2.5 text-sm font-medium text-indigo-700 dark:text-indigo-300 bg-indigo-50 dark:bg-indigo-950/40 border border-indigo-200 dark:border-indigo-800/60 rounded-xl hover:bg-indigo-100 dark:hover:bg-indigo-900/40 transition-colors whitespace-nowrap"
+                >
+                  Live Support Demo
                 </button>
                 <button
                   type="button"
