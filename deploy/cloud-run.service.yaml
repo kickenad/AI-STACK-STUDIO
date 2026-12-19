@@ -19,8 +19,7 @@ spec:
     spec:
       containerConcurrency: 80
       timeoutSeconds: 300
-      # BLOCKER: Replace with dedicated runtime service account email in rajibs-mlb-system-svnio before cutover
-      serviceAccountName: PENDING_DEDICATED_CLOUD_RUN_SA@rajibs-mlb-system-svnio.iam.gserviceaccount.com
+      serviceAccountName: ai-stack-studio-runtime@rajibs-mlb-system-svnio.iam.gserviceaccount.com
       containers:
         - name: ai-stack-studio-api
           image: asia-southeast1-docker.pkg.dev/rajibs-mlb-system-svnio/ai-stack-studio/app:pending-release
@@ -46,6 +45,13 @@ spec:
               value: /cloudsql/rajibs-mlb-system-svnio:asia-southeast1:ai-studio-5b1571d9
             - name: SQL_DB_NAME
               value: ai_stack_studio
+            - name: GCP_KMS_KEY_NAME
+              value: projects/rajibs-mlb-system-svnio/locations/asia-southeast1/keyRings/ai-stack-studio/cryptoKeys/byok-credentials-kek
+            - name: OPENAI_API_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: openai-api-key
+                  key: latest
           volumeMounts:
             - name: cloudsql
               mountPath: /cloudsql
