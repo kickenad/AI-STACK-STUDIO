@@ -1,7 +1,6 @@
 import 'dotenv/config';
 import fs from 'node:fs';
 import path from 'node:path';
-import { execFileSync } from 'node:child_process';
 import { Pool } from 'pg';
 
 async function main() {
@@ -13,22 +12,6 @@ async function main() {
   if (!host || !database || !user || !password) {
     throw new Error('Missing SQL_HOST, SQL_DB_NAME, SQL_USER, or SQL_PASSWORD.');
   }
-
-  console.log('[migrate] Step 1/3: Pushing Drizzle PostgreSQL schema (src/db/schema.ts)...');
-  execFileSync(
-    path.resolve(process.cwd(), 'node_modules/.bin/drizzle-kit'),
-    ['push', '--config=src/db/drizzle.config.ts', '--force'],
-    {
-      stdio: 'inherit',
-      env: {
-        ...process.env,
-        SQL_HOST: host,
-        SQL_DB_NAME: database,
-        SQL_ADMIN_USER: user,
-        SQL_ADMIN_PASSWORD: password
-      }
-    }
-  );
 
   const pool = new Pool({
     host,
@@ -42,10 +25,26 @@ async function main() {
   });
 
   try {
+    console.log('[migrate] Step 1/3: Applying 001_base_schema.sql...');
+    const baseSql = fs.readFileSync(
+      path.resolve(process.cwd(), 'src/db/migrations/001_base_schema.sql'),
+      'utf-8'
+    );
+    await pool.query(baseSql);
+
+    await pool.query(
+      `INSERT INTO schema_migrations (version, name, applied_at)
+       VALUES ($1, $2, $3)
+       ON CONFLICT (version) DO NOTHING`,
+      [1, '001_base_schema', new Date().toISOString()]
+    );
+
     console.log('[migrate] Step 2/3: Applying 002_openai_provider_integration.sql...');
-    const migPath = path.resolve(process.cwd(), 'src/db/migrations/002_openai_provider_integration.sql');
-    const migSql = fs.readFileSync(migPath, 'utf-8');
-    await pool.query(migSql);
+    const mig002Sql = fs.readFileSync(
+      path.resolve(process.cwd(), 'src/db/migrations/002_openai_provider_integration.sql'),
+      'utf-8'
+    );
+    await pool.query(mig002Sql);
 
     await pool.query(
       `INSERT INTO schema_migrations (version, name, applied_at)
@@ -54,15 +53,17 @@ async function main() {
       [2, '002_openai_provider_integration', new Date().toISOString()]
     );
 
-    console.log('[migrate] Step 3/3: Verifying public tables...');
-    const tablesRes = await pool.query<{ table_name: string }>(
-      `SELECT table_name
-       FROM information_schema.tables
-       WHERE table_schema = 'public' AND table_type = 'BASE TABLE'
-       ORDER BY table_name`
+    console.log('[migrate] Step 3/3: Verifying public tables and ownership...');
+    const tablesRes = await pool.query<{ tablename: string; tableowner: string }>(
+      `SELECT tablename, tableowner
+       FROM pg_tables
+       WHERE schemaname = 'public'
+       ORDER BY tablename`
     );
-    const tables = tablesRes.rows.map((r) => r.table_name);
-    console.log(`[migrate] Verified ${tables.length} tables in public schema:`, tables.join(', '));
+    console.log(`[migrate] Verified ${tablesRes.rows.length} tables in public schema:`);
+    for (const row of tablesRes.rows) {
+      console.log(`  - ${row.tablename} (owner: ${row.tableowner})`);
+    }
 
     const migRes = await pool.query<{ version: number; name: string; applied_at: string }>(
       'SELECT version, name, applied_at FROM schema_migrations ORDER BY version'
