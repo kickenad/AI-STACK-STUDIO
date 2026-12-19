@@ -39,6 +39,11 @@ import {
   SlidingWindowLimiter
 } from './server/quota.ts';
 import { PostgresStore, SqliteStore, type AppStore } from './server/store.ts';
+import { createDefaultKmsProvider, type KmsProvider } from './server/providers/kms.ts';
+import { OpenAIProviderAdapter } from './server/providers/openai.ts';
+import { AIProviderGateway, ProviderCircuitBreaker } from './server/providers/gateway.ts';
+import { mountOpenAIRoutes } from './server/providers/routes.ts';
+import type { ProviderAdapter } from './server/providers/types.ts';
 
 export interface AppDependencies {
   db?: Database.Database;
@@ -48,6 +53,12 @@ export interface AppDependencies {
   geminiCutoutGenerator?: typeof generateCutoutAsset;
   probeRunner?: typeof probeAllowlistedProvider;
   failoverRunner?: typeof runFailoverSequence;
+  openaiAdapter?: ProviderAdapter;
+  kmsProvider?: KmsProvider;
+  getPlatformOpenAIKey?: () => string | undefined;
+  gatewayMaxRetries?: number;
+  gatewayBackoffMs?: number;
+  gatewayCircuitBreaker?: ProviderCircuitBreaker;
 }
 
 function asyncRoute(
@@ -960,6 +971,34 @@ export function createApp(deps: AppDependencies = {}): {
       res.send(bytes);
     })
   );
+
+  // OpenAI Provider Adapter, KMS Envelope Credentials, AI Provider Gateway & Support Demo
+  const openaiAdapter = deps.openaiAdapter ?? new OpenAIProviderAdapter();
+  const kmsProvider = deps.kmsProvider ?? createDefaultKmsProvider();
+  const credentialDeps = {
+    store,
+    kms: kmsProvider,
+    openaiAdapter,
+    getPlatformOpenAIKey: deps.getPlatformOpenAIKey
+  };
+  const aiGateway = new AIProviderGateway({
+    store,
+    credentialDeps,
+    adapters: { openai: openaiAdapter },
+    circuitBreaker: deps.gatewayCircuitBreaker ?? new ProviderCircuitBreaker(),
+    maxRetries: deps.gatewayMaxRetries,
+    baseBackoffMs: deps.gatewayBackoffMs
+  });
+
+  mountOpenAIRoutes({
+    app,
+    store,
+    gateway: aiGateway,
+    credentialDeps,
+    billingEnv,
+    burstLimiter,
+    isBillingMaintenanceMode
+  });
 
   return { app, store, db: rawDb };
 }

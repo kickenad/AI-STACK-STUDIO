@@ -1,6 +1,7 @@
 import { sql } from 'drizzle-orm';
 import {
   boolean,
+  doublePrecision,
   index,
   integer,
   pgTable,
@@ -188,3 +189,93 @@ export const migrationRuns = pgTable('migration_runs', {
   updatedAt: text('updated_at').notNull(),
   completedAt: text('completed_at')
 });
+
+export const providerConnections = pgTable(
+  'provider_connections',
+  {
+    id: text('id').primaryKey(),
+    tenantId: text('tenant_id').notNull(),
+    userId: text('user_id').notNull(),
+    projectId: text('project_id').notNull(),
+    provider: text('provider').notNull(),
+    credentialMode: text('credential_mode').notNull(),
+    encryptedSecret: text('encrypted_secret').notNull(),
+    encryptionKeyVersion: text('encryption_key_version').notNull(),
+    keyLast4: text('key_last4').notNull().default(''),
+    keyFingerprint: text('key_fingerprint').notNull().default(''),
+    connectionStatus: text('connection_status').notNull(),
+    lastErrorCode: text('last_error_code').notNull().default(''),
+    createdAt: text('created_at').notNull(),
+    updatedAt: text('updated_at').notNull(),
+    lastValidatedAt: text('last_validated_at'),
+    revokedAt: text('revoked_at')
+  },
+  (table) => [
+    index('idx_provider_conn_tenant').on(table.tenantId, table.projectId),
+    index('idx_provider_conn_project').on(table.projectId, table.provider, table.credentialMode)
+  ]
+);
+
+export const providerUsageEvents = pgTable(
+  'provider_usage_events',
+  {
+    id: text('id').primaryKey(),
+    tenantId: text('tenant_id').notNull(),
+    userId: text('user_id').notNull(),
+    projectId: text('project_id').notNull(),
+    provider: text('provider').notNull(),
+    credentialMode: text('credential_mode').notNull(),
+    model: text('model').notNull(),
+    inputTokens: integer('input_tokens').notNull().default(0),
+    outputTokens: integer('output_tokens').notNull().default(0),
+    totalTokens: integer('total_tokens').notNull().default(0),
+    requestStatus: text('request_status').notNull(),
+    errorCode: text('error_code').notNull().default(''),
+    estimatedCostUsd: doublePrecision('estimated_cost_usd').notNull().default(0),
+    latencyMs: integer('latency_ms').notNull().default(0),
+    requestId: text('request_id').notNull(),
+    fallbackUsed: integer('fallback_used').notNull().default(0),
+    createdAt: text('created_at').notNull()
+  },
+  (table) => [
+    index('idx_provider_usage_tenant_mode').on(table.tenantId, table.credentialMode, table.createdAt),
+    index('idx_provider_usage_project').on(table.tenantId, table.projectId, table.createdAt)
+  ]
+);
+
+export const providerConfigurations = pgTable(
+  'provider_configurations',
+  {
+    id: text('id').primaryKey(),
+    tenantId: text('tenant_id').notNull(),
+    userId: text('user_id').notNull(),
+    projectId: text('project_id').notNull(),
+    name: text('name').notNull().default('Default OpenAI Stack'),
+    credentialMode: text('credential_mode').notNull().default('CUSTOMER_BYOK'),
+    primaryProvider: text('primary_provider').notNull().default('openai'),
+    primaryModel: text('primary_model').notNull(),
+    fallbackProvider: text('fallback_provider').notNull().default('openai'),
+    fallbackModel: text('fallback_model').notNull().default(''),
+    fallbackEnabled: integer('fallback_enabled').notNull().default(0),
+    maxOutputTokens: integer('max_output_tokens').notNull().default(512),
+    temperature: doublePrecision('temperature').notNull().default(0.2),
+    createdAt: text('created_at').notNull(),
+    updatedAt: text('updated_at').notNull()
+  },
+  (table) => [index('idx_provider_cfg_tenant_proj').on(table.tenantId, table.projectId, table.updatedAt)]
+);
+
+export const platformAiReservations = pgTable(
+  'platform_ai_reservations',
+  {
+    id: text('id').primaryKey(),
+    uid: text('uid').notNull(),
+    dayKey: text('day_key').notNull(),
+    periodKey: text('period_key').notNull(),
+    status: text('status').notNull().default('reserved'),
+    estimatedCostUsd: doublePrecision('estimated_cost_usd').notNull().default(0),
+    expiresAt: text('expires_at').notNull(),
+    createdAt: text('created_at').notNull()
+  },
+  (table) => [index('idx_platform_ai_res_uid').on(table.uid, table.status, table.dayKey, table.periodKey)]
+);

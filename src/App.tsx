@@ -45,6 +45,7 @@ import {
 import { ProviderDirectoryView, type ProviderWithLiveMeta } from './components/ProviderDirectoryView';
 import { ProviderBrandTile } from './components/ProviderBrandTile';
 import { StackBuilderView } from './components/StackBuilderView';
+import { OpenAIWorkspaceView } from './components/OpenAIWorkspaceView';
 import { LayerStudioView } from './components/LayerStudioView';
 import { StorefrontViews, type HealthSnapshot } from './components/StorefrontViews';
 import {
@@ -60,6 +61,7 @@ export type AppRoute =
   | 'overview'
   | 'directory'
   | 'builder'
+  | 'openai'
   | 'studio'
   | 'account'
   | 'team'
@@ -98,6 +100,7 @@ const ROUTE_LABELS: Array<{ id: AppRoute; label: string; keywords: string }> = [
   { id: 'overview', label: 'Dashboard Overview', keywords: 'home metrics telemetry dashboard' },
   { id: 'directory', label: 'Provider Directory', keywords: 'apis free groq cerebras gemini openrouter' },
   { id: 'builder', label: 'Stack Builder & Failover Lab', keywords: 'config router python env cost calculator' },
+  { id: 'openai', label: 'OpenAI Workspace & Demo', keywords: 'openai byok kms playground support demo fallback responses api' },
   { id: 'studio', label: 'Layer Studio (SVG)', keywords: 'diagram vector nano banana layers' },
   { id: 'account', label: 'My Account & Profile', keywords: 'profile user sign in sign out stacks' },
   { id: 'team', label: 'Team Workspaces', keywords: 'shared library org team' },
@@ -819,6 +822,13 @@ export default function App() {
                 setStackDescription('Groq LPU primary -> Cerebras -> OpenRouter :free');
                 setAssignments(SAMPLE_ASSIGNMENTS);
               }}
+            />
+          )}
+
+          {route === 'openai' && (
+            <OpenAIWorkspaceView
+              isSignedIn={Boolean(user)}
+              onRequireSignIn={() => void handleSignIn()}
             />
           )}
 

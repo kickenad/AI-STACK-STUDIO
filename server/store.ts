@@ -7,6 +7,12 @@ import path from 'node:path';
 import type { PoolClient } from 'pg';
 import { getStorageDiagnostics as getSqliteStorageDiagnostics, runMigrations as runSqliteMigrations } from './db.ts';
 import { createPool, isPostgresConfigured, withTransientPgRetry } from '../src/db/index.ts';
+import type {
+  CredentialMode,
+  ProviderConfigurationRow,
+  ProviderConnectionRow,
+  ProviderUsageEventRow
+} from './providers/types.ts';
 import {
   PLAN_MATRIX,
   type BillingCycle,
@@ -201,6 +207,24 @@ export interface PaddleWebhookInput {
   };
 }
 
+
+export interface ProviderUsageBucketSummary {
+  requests: number;
+  successCount: number;
+  errorCount: number;
+  inputTokens: number;
+  outputTokens: number;
+  totalTokens: number;
+  estimatedCostUsd: number;
+}
+
+export interface ProviderUsageSummary {
+  platformManaged: ProviderUsageBucketSummary;
+  customerByok: ProviderUsageBucketSummary;
+  platformDailyRequestsUsed: number;
+  platformMonthlyCostUsd: number;
+}
+
 export interface AppStore {
   readonly engine: 'postgresql' | 'sqlite';
   getStorageDiagnostics(billingEnv: 'sandbox' | 'production'): Promise<StorageDiagnostics>;
@@ -348,6 +372,46 @@ export interface AppStore {
     }>;
   }>;
   deleteUserAccountData(uid: string, anonymizedUid: string): Promise<void>;
+  getProviderConnection(
+    tenantId: string,
+    projectId: string,
+    provider: string,
+    credentialMode: CredentialMode
+  ): Promise<ProviderConnectionRow | null>;
+  findProviderConnectionByProject(
+    projectId: string,
+    provider: string,
+    credentialMode: CredentialMode
+  ): Promise<ProviderConnectionRow | null>;
+  listProviderConnectionsByTenant(tenantId: string): Promise<ProviderConnectionRow[]>;
+  upsertProviderConnection(row: ProviderConnectionRow): Promise<void>;
+  deleteProviderConnection(
+    tenantId: string,
+    projectId: string,
+    provider: string,
+    credentialMode: CredentialMode
+  ): Promise<boolean>;
+  insertProviderUsageEvent(row: ProviderUsageEventRow): Promise<void>;
+  listProviderUsageEvents(
+    tenantId: string,
+    options?: { projectId?: string; credentialMode?: CredentialMode; limit?: number }
+  ): Promise<ProviderUsageEventRow[]>;
+  getProviderUsageSummary(
+    tenantId: string,
+    options?: { projectId?: string; now?: Date }
+  ): Promise<ProviderUsageSummary>;
+  listProviderConfigurations(tenantId: string, projectId?: string): Promise<ProviderConfigurationRow[]>;
+  upsertProviderConfiguration(row: ProviderConfigurationRow): Promise<void>;
+  deleteProviderConfiguration(tenantId: string, configId: string): Promise<boolean>;
+  reservePlatformOpenAIUsage(
+    uid: string,
+    billingEnv: 'sandbox' | 'production',
+    estimatedCostUsd?: number,
+    ttlMs?: number,
+    now?: Date
+  ): Promise<ReservationResult>;
+  commitPlatformOpenAIReservation(reservationId: string, actualCostUsd: number): Promise<void>;
+  releasePlatformOpenAIReservation(reservationId: string): Promise<void>;
 }
 
 function getDateKeys(now = new Date()) {
@@ -450,6 +514,11 @@ function getMeterColumn(meterType: MeterType): 'diagram_generations_used' | 'hea
 
 export class PostgresStore implements AppStore {
   readonly engine = 'postgresql' as const;
+
+  private async runQuery<T>(fn: (pool: ReturnType<typeof createPool>) => Promise<T>): Promise<T> {
+    const pool = createPool();
+    return withTransientPgRetry(() => fn(pool), { maxAttempts: 2 });
+  }
 
   private async runTx<T>(fn: (client: PoolClient) => Promise<T>): Promise<T> {
     const pool = createPool();
@@ -1824,6 +1893,334 @@ export class PostgresStore implements AppStore {
       await client.query('DELETE FROM admin_roles WHERE uid = $1', [uid]);
       await client.query('DELETE FROM subscriptions WHERE uid = $1', [uid]);
       await client.query("UPDATE probe_history SET uid = 'deleted' WHERE uid = $1", [uid]);
+      await client.query('DELETE FROM provider_connections WHERE tenant_id = $1 OR user_id = $1', [uid]).catch(() => undefined);
+      await client.query('DELETE FROM provider_configurations WHERE tenant_id = $1 OR user_id = $1', [uid]).catch(() => undefined);
+      await client.query('DELETE FROM platform_ai_reservations WHERE uid = $1', [uid]).catch(() => undefined);
+      await client.query('UPDATE provider_usage_events SET tenant_id = $1, user_id = $1 WHERE tenant_id = $2', [anonymizedUid, uid]).catch(() => undefined);
+    });
+  }
+
+  async getProviderConnection(
+    tenantId: string,
+    projectId: string,
+    provider: string,
+    credentialMode: CredentialMode
+  ): Promise<ProviderConnectionRow | null> {
+    return this.runQuery(async (pool) => {
+      const res = await pool.query<ProviderConnectionRow>(
+        `SELECT * FROM provider_connections
+         WHERE tenant_id = $1 AND project_id = $2 AND provider = $3 AND credential_mode = $4
+         LIMIT 1`,
+        [tenantId, projectId, provider, credentialMode]
+      );
+      return res.rows[0] ?? null;
+    });
+  }
+
+  async findProviderConnectionByProject(
+    projectId: string,
+    provider: string,
+    credentialMode: CredentialMode
+  ): Promise<ProviderConnectionRow | null> {
+    return this.runQuery(async (pool) => {
+      const res = await pool.query<ProviderConnectionRow>(
+        `SELECT * FROM provider_connections
+         WHERE project_id = $1 AND provider = $2 AND credential_mode = $3
+         LIMIT 1`,
+        [projectId, provider, credentialMode]
+      );
+      return res.rows[0] ?? null;
+    });
+  }
+
+  async listProviderConnectionsByTenant(tenantId: string): Promise<ProviderConnectionRow[]> {
+    return this.runQuery(async (pool) => {
+      const res = await pool.query<ProviderConnectionRow>(
+        'SELECT * FROM provider_connections WHERE tenant_id = $1 ORDER BY updated_at DESC',
+        [tenantId]
+      );
+      return res.rows;
+    });
+  }
+
+  async upsertProviderConnection(row: ProviderConnectionRow): Promise<void> {
+    await this.runQuery(async (pool) => {
+      await pool.query(
+        `INSERT INTO provider_connections (
+          id, tenant_id, user_id, project_id, provider, credential_mode,
+          encrypted_secret, encryption_key_version, key_last4, key_fingerprint,
+          connection_status, last_error_code, created_at, updated_at, last_validated_at, revoked_at
+        ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16)
+        ON CONFLICT (tenant_id, project_id, provider, credential_mode) DO UPDATE SET
+          user_id = EXCLUDED.user_id,
+          encrypted_secret = EXCLUDED.encrypted_secret,
+          encryption_key_version = EXCLUDED.encryption_key_version,
+          key_last4 = EXCLUDED.key_last4,
+          key_fingerprint = EXCLUDED.key_fingerprint,
+          connection_status = EXCLUDED.connection_status,
+          last_error_code = EXCLUDED.last_error_code,
+          updated_at = EXCLUDED.updated_at,
+          last_validated_at = EXCLUDED.last_validated_at,
+          revoked_at = EXCLUDED.revoked_at`,
+        [
+          row.id,
+          row.tenant_id,
+          row.user_id,
+          row.project_id,
+          row.provider,
+          row.credential_mode,
+          row.encrypted_secret,
+          row.encryption_key_version,
+          row.key_last4,
+          row.key_fingerprint,
+          row.connection_status,
+          row.last_error_code,
+          row.created_at,
+          row.updated_at,
+          row.last_validated_at,
+          row.revoked_at
+        ]
+      );
+    });
+  }
+
+  async deleteProviderConnection(
+    tenantId: string,
+    projectId: string,
+    provider: string,
+    credentialMode: CredentialMode
+  ): Promise<boolean> {
+    return this.runQuery(async (pool) => {
+      const res = await pool.query(
+        `DELETE FROM provider_connections
+         WHERE tenant_id = $1 AND project_id = $2 AND provider = $3 AND credential_mode = $4`,
+        [tenantId, projectId, provider, credentialMode]
+      );
+      return (res.rowCount ?? 0) > 0;
+    });
+  }
+
+  async insertProviderUsageEvent(row: ProviderUsageEventRow): Promise<void> {
+    await this.runQuery(async (pool) => {
+      await pool.query(
+        `INSERT INTO provider_usage_events (
+          id, tenant_id, user_id, project_id, provider, credential_mode, model,
+          input_tokens, output_tokens, total_tokens, request_status, error_code,
+          estimated_cost_usd, latency_ms, request_id, fallback_used, created_at
+        ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17)`,
+        [
+          row.id,
+          row.tenant_id,
+          row.user_id,
+          row.project_id,
+          row.provider,
+          row.credential_mode,
+          row.model,
+          row.input_tokens,
+          row.output_tokens,
+          row.total_tokens,
+          row.request_status,
+          row.error_code,
+          row.estimated_cost_usd,
+          row.latency_ms,
+          row.request_id,
+          row.fallback_used,
+          row.created_at
+        ]
+      );
+    });
+  }
+
+  async listProviderUsageEvents(
+    tenantId: string,
+    options: { projectId?: string; credentialMode?: CredentialMode; limit?: number } = {}
+  ): Promise<ProviderUsageEventRow[]> {
+    const limit = Math.min(200, Math.max(1, options.limit ?? 50));
+    return this.runQuery(async (pool) => {
+      const clauses = ['tenant_id = $1'];
+      const params: unknown[] = [tenantId];
+      if (options.projectId) {
+        params.push(options.projectId);
+        clauses.push(`project_id = ${params.length}`);
+      }
+      if (options.credentialMode) {
+        params.push(options.credentialMode);
+        clauses.push(`credential_mode = ${params.length}`);
+      }
+      params.push(limit);
+      const res = await pool.query<ProviderUsageEventRow>(
+        `SELECT * FROM provider_usage_events WHERE ${clauses.join(' AND ')} ORDER BY created_at DESC LIMIT ${params.length}`,
+        params
+      );
+      return res.rows;
+    });
+  }
+
+  async getProviderUsageSummary(
+    tenantId: string,
+    options: { projectId?: string; now?: Date } = {}
+  ): Promise<ProviderUsageSummary> {
+    const { dayKey, periodKey } = getDateKeys(options.now ?? new Date());
+    const events = await this.listProviderUsageEvents(tenantId, {
+      projectId: options.projectId,
+      limit: 200
+    });
+    return aggregateUsageSummary(events, dayKey, periodKey);
+  }
+
+  async listProviderConfigurations(tenantId: string, projectId?: string): Promise<ProviderConfigurationRow[]> {
+    return this.runQuery(async (pool) => {
+      if (projectId) {
+        const res = await pool.query<ProviderConfigurationRow>(
+          'SELECT * FROM provider_configurations WHERE tenant_id = $1 AND project_id = $2 ORDER BY updated_at DESC',
+          [tenantId, projectId]
+        );
+        return res.rows;
+      }
+      const res = await pool.query<ProviderConfigurationRow>(
+        'SELECT * FROM provider_configurations WHERE tenant_id = $1 ORDER BY updated_at DESC',
+        [tenantId]
+      );
+      return res.rows;
+    });
+  }
+
+  async upsertProviderConfiguration(row: ProviderConfigurationRow): Promise<void> {
+    await this.runQuery(async (pool) => {
+      await pool.query(
+        `INSERT INTO provider_configurations (
+          id, tenant_id, user_id, project_id, name, credential_mode,
+          primary_provider, primary_model, fallback_provider, fallback_model,
+          fallback_enabled, max_output_tokens, temperature, created_at, updated_at
+        ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15)
+        ON CONFLICT (id) DO UPDATE SET
+          name = EXCLUDED.name,
+          credential_mode = EXCLUDED.credential_mode,
+          primary_provider = EXCLUDED.primary_provider,
+          primary_model = EXCLUDED.primary_model,
+          fallback_provider = EXCLUDED.fallback_provider,
+          fallback_model = EXCLUDED.fallback_model,
+          fallback_enabled = EXCLUDED.fallback_enabled,
+          max_output_tokens = EXCLUDED.max_output_tokens,
+          temperature = EXCLUDED.temperature,
+          updated_at = EXCLUDED.updated_at`,
+        [
+          row.id,
+          row.tenant_id,
+          row.user_id,
+          row.project_id,
+          row.name,
+          row.credential_mode,
+          row.primary_provider,
+          row.primary_model,
+          row.fallback_provider,
+          row.fallback_model,
+          row.fallback_enabled,
+          row.max_output_tokens,
+          row.temperature,
+          row.created_at,
+          row.updated_at
+        ]
+      );
+    });
+  }
+
+  async deleteProviderConfiguration(tenantId: string, configId: string): Promise<boolean> {
+    return this.runQuery(async (pool) => {
+      const res = await pool.query(
+        'DELETE FROM provider_configurations WHERE tenant_id = $1 AND id = $2',
+        [tenantId, configId]
+      );
+      return (res.rowCount ?? 0) > 0;
+    });
+  }
+
+  async reservePlatformOpenAIUsage(
+    uid: string,
+    billingEnv: 'sandbox' | 'production',
+    estimatedCostUsd = 0.002,
+    ttlMs = 60_000,
+    now = new Date()
+  ): Promise<ReservationResult> {
+    return this.runTx(async (client) => {
+      const { dayKey, periodKey, nowIso } = getDateKeys(now);
+      await client.query("SELECT pg_advisory_xact_lock(hashtext($1))", [`platform_ai:${uid}`]);
+      const sub = await this.resolveEffectivePlanWithClient(client, uid, billingEnv, now);
+      const limits = PLAN_MATRIX[sub.plan];
+
+      await client.query(
+        "UPDATE platform_ai_reservations SET status = 'released' WHERE uid = $1 AND status = 'reserved' AND expires_at <= $2",
+        [uid, nowIso]
+      );
+
+      const activeRes = await client.query<{ active_count: string; daily_count: string; monthly_cost: string }>(
+        `SELECT
+          COUNT(*) FILTER (WHERE status = 'reserved')::text as active_count,
+          COUNT(*) FILTER (WHERE day_key = $2 AND status IN ('reserved', 'committed'))::text as daily_count,
+          COALESCE(SUM(estimated_cost_usd) FILTER (WHERE period_key = $3 AND status IN ('reserved', 'committed')), 0)::text as monthly_cost
+         FROM platform_ai_reservations WHERE uid = $1`,
+        [uid, dayKey, periodKey]
+      );
+
+      const activeCount = Number(activeRes.rows[0]?.active_count ?? 0);
+      const dailyCount = Number(activeRes.rows[0]?.daily_count ?? 0);
+      const monthlyCost = Number(activeRes.rows[0]?.monthly_cost ?? 0);
+
+      if (activeCount >= limits.maxConcurrentJobs) {
+        return {
+          ok: false,
+          httpStatus: 429,
+          errorCode: 'CONCURRENCY_LIMIT_REACHED',
+          message: `Concurrency limit (${limits.maxConcurrentJobs}) reached for ${limits.name} plan.`,
+          retryAfterSeconds: 3
+        };
+      }
+
+      if (dailyCount + 1 > limits.platformOpenAIDailyRequests) {
+        return {
+          ok: false,
+          httpStatus: 402,
+          errorCode: 'QUOTA_EXCEEDED',
+          message: `${limits.name} plan daily platform-funded OpenAI quota (${limits.platformOpenAIDailyRequests}) exhausted. Connect your own OpenAI BYOK key or upgrade.`
+        };
+      }
+
+      if (monthlyCost + estimatedCostUsd > limits.platformOpenAIMonthlyBudgetUsd) {
+        return {
+          ok: false,
+          httpStatus: 402,
+          errorCode: 'QUOTA_EXCEEDED',
+          message: `${limits.name} plan monthly platform-funded OpenAI budget (${limits.platformOpenAIMonthlyBudgetUsd.toFixed(2)}) reached. Connect your own OpenAI BYOK key or upgrade.`
+        };
+      }
+
+      const reservationId = crypto.randomUUID();
+      const expiresAt = new Date(now.getTime() + ttlMs).toISOString();
+      await client.query(
+        `INSERT INTO platform_ai_reservations (id, uid, day_key, period_key, status, estimated_cost_usd, expires_at, created_at)
+         VALUES ($1, $2, $3, $4, 'reserved', $5, $6, $7)`,
+        [reservationId, uid, dayKey, periodKey, estimatedCostUsd, expiresAt, nowIso]
+      );
+
+      return { ok: true, reservationId };
+    });
+  }
+
+  async commitPlatformOpenAIReservation(reservationId: string, actualCostUsd: number): Promise<void> {
+    await this.runQuery(async (pool) => {
+      await pool.query(
+        "UPDATE platform_ai_reservations SET status = 'committed', estimated_cost_usd = $1 WHERE id = $2 AND status = 'reserved'",
+        [Math.max(0, actualCostUsd), reservationId]
+      );
+    });
+  }
+
+  async releasePlatformOpenAIReservation(reservationId: string): Promise<void> {
+    await this.runQuery(async (pool) => {
+      await pool.query(
+        "UPDATE platform_ai_reservations SET status = 'released' WHERE id = $1 AND status = 'reserved'",
+        [reservationId]
+      );
     });
   }
 }
@@ -2873,9 +3270,367 @@ export class SqliteStore implements AppStore {
       this.db.prepare('DELETE FROM admin_roles WHERE uid = ?').run(uid);
       this.db.prepare('DELETE FROM subscriptions WHERE uid = ?').run(uid);
       this.db.prepare("UPDATE probe_history SET uid = 'deleted' WHERE uid = ?").run(uid);
+      this.db.prepare('DELETE FROM provider_connections WHERE tenant_id = ? OR user_id = ?').run(uid, uid);
+      this.db.prepare('DELETE FROM provider_configurations WHERE tenant_id = ? OR user_id = ?').run(uid, uid);
+      this.db.prepare('DELETE FROM platform_ai_reservations WHERE uid = ?').run(uid);
+      this.db.prepare('UPDATE provider_usage_events SET tenant_id = ?, user_id = ? WHERE tenant_id = ?').run(anonymizedUid, anonymizedUid, uid);
     });
     tx.immediate();
   }
+
+  async getProviderConnection(
+    tenantId: string,
+    projectId: string,
+    provider: string,
+    credentialMode: CredentialMode
+  ): Promise<ProviderConnectionRow | null> {
+    const row = this.db
+      .prepare(
+        `SELECT * FROM provider_connections
+         WHERE tenant_id = ? AND project_id = ? AND provider = ? AND credential_mode = ?
+         LIMIT 1`
+      )
+      .get(tenantId, projectId, provider, credentialMode) as ProviderConnectionRow | undefined;
+    return row ?? null;
+  }
+
+  async findProviderConnectionByProject(
+    projectId: string,
+    provider: string,
+    credentialMode: CredentialMode
+  ): Promise<ProviderConnectionRow | null> {
+    const row = this.db
+      .prepare(
+        `SELECT * FROM provider_connections
+         WHERE project_id = ? AND provider = ? AND credential_mode = ?
+         LIMIT 1`
+      )
+      .get(projectId, provider, credentialMode) as ProviderConnectionRow | undefined;
+    return row ?? null;
+  }
+
+  async listProviderConnectionsByTenant(tenantId: string): Promise<ProviderConnectionRow[]> {
+    return this.db
+      .prepare('SELECT * FROM provider_connections WHERE tenant_id = ? ORDER BY updated_at DESC')
+      .all(tenantId) as ProviderConnectionRow[];
+  }
+
+  async upsertProviderConnection(row: ProviderConnectionRow): Promise<void> {
+    this.db
+      .prepare(
+        `INSERT INTO provider_connections (
+          id, tenant_id, user_id, project_id, provider, credential_mode,
+          encrypted_secret, encryption_key_version, key_last4, key_fingerprint,
+          connection_status, last_error_code, created_at, updated_at, last_validated_at, revoked_at
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        ON CONFLICT(tenant_id, project_id, provider, credential_mode) DO UPDATE SET
+          user_id = excluded.user_id,
+          encrypted_secret = excluded.encrypted_secret,
+          encryption_key_version = excluded.encryption_key_version,
+          key_last4 = excluded.key_last4,
+          key_fingerprint = excluded.key_fingerprint,
+          connection_status = excluded.connection_status,
+          last_error_code = excluded.last_error_code,
+          updated_at = excluded.updated_at,
+          last_validated_at = excluded.last_validated_at,
+          revoked_at = excluded.revoked_at`
+      )
+      .run(
+        row.id,
+        row.tenant_id,
+        row.user_id,
+        row.project_id,
+        row.provider,
+        row.credential_mode,
+        row.encrypted_secret,
+        row.encryption_key_version,
+        row.key_last4,
+        row.key_fingerprint,
+        row.connection_status,
+        row.last_error_code,
+        row.created_at,
+        row.updated_at,
+        row.last_validated_at,
+        row.revoked_at
+      );
+  }
+
+  async deleteProviderConnection(
+    tenantId: string,
+    projectId: string,
+    provider: string,
+    credentialMode: CredentialMode
+  ): Promise<boolean> {
+    const res = this.db
+      .prepare(
+        `DELETE FROM provider_connections
+         WHERE tenant_id = ? AND project_id = ? AND provider = ? AND credential_mode = ?`
+      )
+      .run(tenantId, projectId, provider, credentialMode);
+    return res.changes > 0;
+  }
+
+  async insertProviderUsageEvent(row: ProviderUsageEventRow): Promise<void> {
+    this.db
+      .prepare(
+        `INSERT INTO provider_usage_events (
+          id, tenant_id, user_id, project_id, provider, credential_mode, model,
+          input_tokens, output_tokens, total_tokens, request_status, error_code,
+          estimated_cost_usd, latency_ms, request_id, fallback_used, created_at
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+      )
+      .run(
+        row.id,
+        row.tenant_id,
+        row.user_id,
+        row.project_id,
+        row.provider,
+        row.credential_mode,
+        row.model,
+        row.input_tokens,
+        row.output_tokens,
+        row.total_tokens,
+        row.request_status,
+        row.error_code,
+        row.estimated_cost_usd,
+        row.latency_ms,
+        row.request_id,
+        row.fallback_used,
+        row.created_at
+      );
+  }
+
+  async listProviderUsageEvents(
+    tenantId: string,
+    options: { projectId?: string; credentialMode?: CredentialMode; limit?: number } = {}
+  ): Promise<ProviderUsageEventRow[]> {
+    const limit = Math.min(200, Math.max(1, options.limit ?? 50));
+    const clauses = ['tenant_id = ?'];
+    const params: unknown[] = [tenantId];
+    if (options.projectId) {
+      clauses.push('project_id = ?');
+      params.push(options.projectId);
+    }
+    if (options.credentialMode) {
+      clauses.push('credential_mode = ?');
+      params.push(options.credentialMode);
+    }
+    params.push(limit);
+    return this.db
+      .prepare(`SELECT * FROM provider_usage_events WHERE ${clauses.join(' AND ')} ORDER BY created_at DESC LIMIT ?`)
+      .all(...params) as ProviderUsageEventRow[];
+  }
+
+  async getProviderUsageSummary(
+    tenantId: string,
+    options: { projectId?: string; now?: Date } = {}
+  ): Promise<ProviderUsageSummary> {
+    const { dayKey, periodKey } = getDateKeys(options.now ?? new Date());
+    const events = await this.listProviderUsageEvents(tenantId, {
+      projectId: options.projectId,
+      limit: 200
+    });
+    return aggregateUsageSummary(events, dayKey, periodKey);
+  }
+
+  async listProviderConfigurations(tenantId: string, projectId?: string): Promise<ProviderConfigurationRow[]> {
+    if (projectId) {
+      return this.db
+        .prepare('SELECT * FROM provider_configurations WHERE tenant_id = ? AND project_id = ? ORDER BY updated_at DESC')
+        .all(tenantId, projectId) as ProviderConfigurationRow[];
+    }
+    return this.db
+      .prepare('SELECT * FROM provider_configurations WHERE tenant_id = ? ORDER BY updated_at DESC')
+      .all(tenantId) as ProviderConfigurationRow[];
+  }
+
+  async upsertProviderConfiguration(row: ProviderConfigurationRow): Promise<void> {
+    this.db
+      .prepare(
+        `INSERT INTO provider_configurations (
+          id, tenant_id, user_id, project_id, name, credential_mode,
+          primary_provider, primary_model, fallback_provider, fallback_model,
+          fallback_enabled, max_output_tokens, temperature, created_at, updated_at
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        ON CONFLICT(id) DO UPDATE SET
+          name = excluded.name,
+          credential_mode = excluded.credential_mode,
+          primary_provider = excluded.primary_provider,
+          primary_model = excluded.primary_model,
+          fallback_provider = excluded.fallback_provider,
+          fallback_model = excluded.fallback_model,
+          fallback_enabled = excluded.fallback_enabled,
+          max_output_tokens = excluded.max_output_tokens,
+          temperature = excluded.temperature,
+          updated_at = excluded.updated_at`
+      )
+      .run(
+        row.id,
+        row.tenant_id,
+        row.user_id,
+        row.project_id,
+        row.name,
+        row.credential_mode,
+        row.primary_provider,
+        row.primary_model,
+        row.fallback_provider,
+        row.fallback_model,
+        row.fallback_enabled,
+        row.max_output_tokens,
+        row.temperature,
+        row.created_at,
+        row.updated_at
+      );
+  }
+
+  async deleteProviderConfiguration(tenantId: string, configId: string): Promise<boolean> {
+    const res = this.db
+      .prepare('DELETE FROM provider_configurations WHERE tenant_id = ? AND id = ?')
+      .run(tenantId, configId);
+    return res.changes > 0;
+  }
+
+  async reservePlatformOpenAIUsage(
+    uid: string,
+    billingEnv: 'sandbox' | 'production',
+    estimatedCostUsd = 0.002,
+    ttlMs = 60_000,
+    now = new Date()
+  ): Promise<ReservationResult> {
+    const runTx = this.db.transaction((): ReservationResult => {
+      const { dayKey, periodKey, nowIso } = getDateKeys(now);
+      const sub = this.resolveEffectivePlanSync(uid, billingEnv, now);
+      const limits = PLAN_MATRIX[sub.plan];
+
+      this.db
+        .prepare("UPDATE platform_ai_reservations SET status = 'released' WHERE uid = ? AND status = 'reserved' AND expires_at <= ?")
+        .run(uid, nowIso);
+
+      const counts = this.db
+        .prepare(
+          `SELECT
+            SUM(CASE WHEN status = 'reserved' THEN 1 ELSE 0 END) as activeCount,
+            SUM(CASE WHEN day_key = ? AND status IN ('reserved', 'committed') THEN 1 ELSE 0 END) as dailyCount,
+            COALESCE(SUM(CASE WHEN period_key = ? AND status IN ('reserved', 'committed') THEN estimated_cost_usd ELSE 0 END), 0) as monthlyCost
+           FROM platform_ai_reservations WHERE uid = ?`
+        )
+        .get(dayKey, periodKey, uid) as {
+        activeCount: number | null;
+        dailyCount: number | null;
+        monthlyCost: number | null;
+      };
+
+      const activeCount = Number(counts?.activeCount ?? 0);
+      const dailyCount = Number(counts?.dailyCount ?? 0);
+      const monthlyCost = Number(counts?.monthlyCost ?? 0);
+
+      if (activeCount >= limits.maxConcurrentJobs) {
+        return {
+          ok: false,
+          httpStatus: 429,
+          errorCode: 'CONCURRENCY_LIMIT_REACHED',
+          message: `Concurrency limit (${limits.maxConcurrentJobs}) reached for ${limits.name} plan.`,
+          retryAfterSeconds: 3
+        };
+      }
+
+      if (dailyCount + 1 > limits.platformOpenAIDailyRequests) {
+        return {
+          ok: false,
+          httpStatus: 402,
+          errorCode: 'QUOTA_EXCEEDED',
+          message: `${limits.name} plan daily platform-funded OpenAI quota (${limits.platformOpenAIDailyRequests}) exhausted. Connect your own OpenAI BYOK key or upgrade.`
+        };
+      }
+
+      if (monthlyCost + estimatedCostUsd > limits.platformOpenAIMonthlyBudgetUsd) {
+        return {
+          ok: false,
+          httpStatus: 402,
+          errorCode: 'QUOTA_EXCEEDED',
+          message: `${limits.name} plan monthly platform-funded OpenAI budget (${limits.platformOpenAIMonthlyBudgetUsd.toFixed(2)}) reached. Connect your own OpenAI BYOK key or upgrade.`
+        };
+      }
+
+      const reservationId = crypto.randomUUID();
+      const expiresAt = new Date(now.getTime() + ttlMs).toISOString();
+      this.db
+        .prepare(
+          `INSERT INTO platform_ai_reservations (id, uid, day_key, period_key, status, estimated_cost_usd, expires_at, created_at)
+           VALUES (?, ?, ?, ?, 'reserved', ?, ?, ?)`
+        )
+        .run(reservationId, uid, dayKey, periodKey, estimatedCostUsd, expiresAt, nowIso);
+
+      return { ok: true, reservationId };
+    });
+
+    return runTx.immediate();
+  }
+
+  async commitPlatformOpenAIReservation(reservationId: string, actualCostUsd: number): Promise<void> {
+    this.db
+      .prepare("UPDATE platform_ai_reservations SET status = 'committed', estimated_cost_usd = ? WHERE id = ? AND status = 'reserved'")
+      .run(Math.max(0, actualCostUsd), reservationId);
+  }
+
+  async releasePlatformOpenAIReservation(reservationId: string): Promise<void> {
+    this.db
+      .prepare("UPDATE platform_ai_reservations SET status = 'released' WHERE id = ? AND status = 'reserved'")
+      .run(reservationId);
+  }
+}
+
+function emptyUsageBucket(): ProviderUsageBucketSummary {
+  return {
+    requests: 0,
+    successCount: 0,
+    errorCount: 0,
+    inputTokens: 0,
+    outputTokens: 0,
+    totalTokens: 0,
+    estimatedCostUsd: 0
+  };
+}
+
+function aggregateUsageSummary(
+  events: ProviderUsageEventRow[],
+  dayKey: string,
+  periodKey: string
+): ProviderUsageSummary {
+  const platformManaged = emptyUsageBucket();
+  const customerByok = emptyUsageBucket();
+  let platformDailyRequestsUsed = 0;
+  let platformMonthlyCostUsd = 0;
+
+  for (const ev of events) {
+    const bucket = ev.credential_mode === 'PLATFORM_MANAGED' ? platformManaged : customerByok;
+    bucket.requests += 1;
+    if (ev.request_status === 'success') {
+      bucket.successCount += 1;
+    } else {
+      bucket.errorCount += 1;
+    }
+    bucket.inputTokens += Number(ev.input_tokens || 0);
+    bucket.outputTokens += Number(ev.output_tokens || 0);
+    bucket.totalTokens += Number(ev.total_tokens || 0);
+    bucket.estimatedCostUsd = Number((bucket.estimatedCostUsd + Number(ev.estimated_cost_usd || 0)).toFixed(8));
+
+    if (ev.credential_mode === 'PLATFORM_MANAGED' && ev.request_status === 'success') {
+      if (ev.created_at.startsWith(dayKey)) {
+        platformDailyRequestsUsed += 1;
+      }
+      if (ev.created_at.startsWith(periodKey)) {
+        platformMonthlyCostUsd = Number((platformMonthlyCostUsd + Number(ev.estimated_cost_usd || 0)).toFixed(8));
+      }
+    }
+  }
+
+  return {
+    platformManaged,
+    customerByok,
+    platformDailyRequestsUsed,
+    platformMonthlyCostUsd
+  };
 }
 
 export function createStoreFromEnv(sqliteDb?: Database.Database): AppStore {
