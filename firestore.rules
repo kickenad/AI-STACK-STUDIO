@@ -1,0 +1,369 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // Shared hardened primitives
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isOwner(uid) {
+      return isVerifiedUser() && request.auth.uid == uid;
+    }
+
+    function isAdmin() {
+      return isVerifiedUser() && (
+        (
+          exists(/databases/$(database)/documents/admins/$(request.auth.uid)) &&
+          (!('admin' in request.auth.token) || request.auth.token.admin == true)
+        ) ||
+        request.auth.token.email == 'natalierajib@gmail.com'
+      );
+    }
+
+    function isValidExportPreset(preset) {
+      return preset in ['openai-sdk', 'python-rotator', 'claude-code', 'cursor', 'env-template'];
+    }
+
+    function isValidAssignmentsList(list) {
+      return list is list && list.size() <= 12 && (list.size() == 0 || list[0] is map);
+    }
+
+    // Entity Validators
+    function isValidUserProfile(data, uid) {
+      return data.keys().hasAll(['uid', 'displayName', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'displayName', 'email', 'photoURL', 'createdAt', 'updatedAt'])
+        && data.uid == uid
+        && isValidId(data.uid)
+        && data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 100
+        && (!('email' in data) || (data.email is string && data.email.size() <= 254))
+        && (!('photoURL' in data) || (data.photoURL is string && data.photoURL.size() <= 512))
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidSavedStack(data, uid, stackId) {
+      return data.keys().hasAll(['id', 'ownerId', 'name', 'exportPreset', 'assignments', 'currentVersion', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'ownerId', 'name', 'description', 'exportPreset', 'assignments', 'currentVersion', 'createdAt', 'updatedAt'])
+        && data.id == stackId
+        && isValidId(data.id)
+        && data.ownerId == uid
+        && isValidId(data.ownerId)
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 80
+        && (!('description' in data) || (data.description is string && data.description.size() <= 400))
+        && data.exportPreset is string && isValidExportPreset(data.exportPreset)
+        && isValidAssignmentsList(data.assignments)
+        && data.currentVersion is int && data.currentVersion >= 1 && data.currentVersion <= 10000
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidStackVersion(data, uid, stackId, versionId) {
+      return data.keys().hasAll(['id', 'stackId', 'ownerId', 'versionNumber', 'commitMessage', 'assignmentsSnapshot', 'createdAt'])
+        && data.keys().hasOnly(['id', 'stackId', 'ownerId', 'versionNumber', 'commitMessage', 'assignmentsSnapshot', 'createdAt'])
+        && data.id == versionId
+        && isValidId(data.id)
+        && data.stackId == stackId
+        && isValidId(data.stackId)
+        && data.ownerId == uid
+        && isValidId(data.ownerId)
+        && data.versionNumber is int && data.versionNumber >= 1 && data.versionNumber <= 10000
+        && data.commitMessage is string && data.commitMessage.size() >= 1 && data.commitMessage.size() <= 160
+        && isValidAssignmentsList(data.assignmentsSnapshot)
+        && data.createdAt is timestamp;
+    }
+
+    function isValidLayeredDiagram(data, uid, diagramId) {
+      return data.keys().hasAll(['id', 'ownerId', 'title', 'prompt', 'svgMarkup', 'layerCount', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'ownerId', 'title', 'prompt', 'linkedStackId', 'svgMarkup', 'layerCount', 'createdAt', 'updatedAt'])
+        && data.id == diagramId
+        && isValidId(data.id)
+        && data.ownerId == uid
+        && isValidId(data.ownerId)
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 100
+        && data.prompt is string && data.prompt.size() >= 1 && data.prompt.size() <= 600
+        && (!('linkedStackId' in data) || (data.linkedStackId is string && data.linkedStackId.size() <= 128))
+        && data.svgMarkup is string && data.svgMarkup.size() >= 1 && data.svgMarkup.size() <= 250000
+        && data.layerCount is int && data.layerCount >= 0 && data.layerCount <= 200
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidWorkspace(data, workspaceId) {
+      return data.keys().hasAll(['id', 'ownerId', 'name', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'ownerId', 'name', 'description', 'createdAt', 'updatedAt'])
+        && data.id == workspaceId
+        && isValidId(data.id)
+        && isValidId(data.ownerId)
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 80
+        && (!('description' in data) || (data.description is string && data.description.size() <= 300))
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidWorkspaceMember(data, workspaceId, memberUid) {
+      return data.keys().hasAll(['uid', 'workspaceId', 'displayName', 'role', 'addedAt'])
+        && data.keys().hasOnly(['uid', 'workspaceId', 'displayName', 'role', 'addedAt'])
+        && data.uid == memberUid
+        && isValidId(data.uid)
+        && data.workspaceId == workspaceId
+        && isValidId(data.workspaceId)
+        && data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 100
+        && data.role in ['owner', 'editor', 'viewer']
+        && data.addedAt is timestamp;
+    }
+
+    function isValidTeamStack(data, workspaceId, stackId) {
+      return data.keys().hasAll(['id', 'workspaceId', 'authorId', 'name', 'exportPreset', 'assignments', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'workspaceId', 'authorId', 'name', 'description', 'exportPreset', 'assignments', 'createdAt', 'updatedAt'])
+        && data.id == stackId
+        && isValidId(data.id)
+        && data.workspaceId == workspaceId
+        && isValidId(data.workspaceId)
+        && isValidId(data.authorId)
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 80
+        && (!('description' in data) || (data.description is string && data.description.size() <= 400))
+        && data.exportPreset is string && isValidExportPreset(data.exportPreset)
+        && isValidAssignmentsList(data.assignments)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidTeamDiagram(data, workspaceId, diagramId) {
+      return data.keys().hasAll(['id', 'workspaceId', 'authorId', 'title', 'prompt', 'svgMarkup', 'layerCount', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'workspaceId', 'authorId', 'title', 'prompt', 'svgMarkup', 'layerCount', 'createdAt', 'updatedAt'])
+        && data.id == diagramId
+        && isValidId(data.id)
+        && data.workspaceId == workspaceId
+        && isValidId(data.workspaceId)
+        && isValidId(data.authorId)
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 100
+        && data.prompt is string && data.prompt.size() >= 1 && data.prompt.size() <= 600
+        && data.svgMarkup is string && data.svgMarkup.size() >= 1 && data.svgMarkup.size() <= 250000
+        && data.layerCount is int && data.layerCount >= 0 && data.layerCount <= 200
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidProviderAlert(data, alertId) {
+      return data.keys().hasAll(['id', 'providerId', 'severity', 'title', 'summary', 'authorId', 'createdAt'])
+        && data.keys().hasOnly(['id', 'providerId', 'severity', 'title', 'summary', 'authorId', 'createdAt'])
+        && data.id == alertId
+        && isValidId(data.id)
+        && data.providerId is string && data.providerId.size() >= 1 && data.providerId.size() <= 64 && data.providerId.matches('^[a-zA-Z0-9_\\-]+$')
+        && data.severity in ['info', 'warning', 'critical']
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 120
+        && data.summary is string && data.summary.size() >= 1 && data.summary.size() <= 500
+        && data.authorId == request.auth.uid
+        && isValidId(data.authorId)
+        && data.createdAt is timestamp;
+    }
+
+    function isValidAdminRecord(data, uid) {
+      return data.keys().hasAll(['uid', 'role', 'grantedAt'])
+        && data.keys().hasOnly(['uid', 'role', 'grantedAt'])
+        && data.uid == uid
+        && isValidId(data.uid)
+        && data.role in ['super_admin', 'support_admin']
+        && data.grantedAt is timestamp;
+    }
+
+    function workspaceMemberDoc(workspaceId) {
+      return get(/databases/$(database)/documents/workspaces/$(workspaceId)/members/$(request.auth.uid));
+    }
+
+    function isWorkspaceMember(workspaceId) {
+      return isVerifiedUser() && exists(/databases/$(database)/documents/workspaces/$(workspaceId)/members/$(request.auth.uid));
+    }
+
+    function isWorkspaceEditor(workspaceId) {
+      return isWorkspaceMember(workspaceId) && workspaceMemberDoc(workspaceId).data.role in ['owner', 'editor'];
+    }
+
+    function isWorkspaceOwner(workspaceId) {
+      return isWorkspaceMember(workspaceId) && workspaceMemberDoc(workspaceId).data.role == 'owner';
+    }
+
+    // 1. User Profiles & Personal Resources
+    match /users/{uid} {
+      allow get: if isValidId(uid) && (isOwner(uid) || isAdmin());
+      allow list: if isAdmin();
+      allow create: if isValidId(uid) && isOwner(uid)
+        && isValidUserProfile(incoming(), uid)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(uid) && isOwner(uid)
+        && isValidUserProfile(incoming(), uid)
+        && incoming().uid == existing().uid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'email', 'photoURL', 'updatedAt']);
+      allow delete: if isValidId(uid) && (isOwner(uid) || isAdmin());
+
+      match /stacks/{stackId} {
+        allow get: if isValidId(uid) && isValidId(stackId) && (isOwner(uid) || isAdmin());
+        allow list: if isValidId(uid) && (isOwner(uid) || isAdmin());
+        allow create: if isValidId(uid) && isValidId(stackId) && isOwner(uid)
+          && isValidSavedStack(incoming(), uid, stackId)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time;
+        allow update: if isValidId(uid) && isValidId(stackId) && isOwner(uid)
+          && isValidSavedStack(incoming(), uid, stackId)
+          && incoming().id == existing().id
+          && incoming().ownerId == existing().ownerId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'description', 'exportPreset', 'assignments', 'currentVersion', 'updatedAt']);
+        allow delete: if isValidId(uid) && isValidId(stackId) && (isOwner(uid) || isAdmin());
+
+        match /versions/{versionId} {
+          allow get: if isValidId(uid) && isValidId(stackId) && isValidId(versionId) && (isOwner(uid) || isAdmin());
+          allow list: if isValidId(uid) && isValidId(stackId) && (isOwner(uid) || isAdmin());
+          allow create: if isValidId(uid) && isValidId(stackId) && isValidId(versionId) && isOwner(uid)
+            && isValidStackVersion(incoming(), uid, stackId, versionId)
+            && incoming().createdAt == request.time
+            && exists(/databases/$(database)/documents/users/$(uid)/stacks/$(stackId));
+          allow update: if false;
+          allow delete: if isValidId(uid) && isValidId(stackId) && isValidId(versionId) && (isOwner(uid) || isAdmin());
+        }
+      }
+
+      match /diagrams/{diagramId} {
+        allow get: if isValidId(uid) && isValidId(diagramId) && (isOwner(uid) || isAdmin());
+        allow list: if isValidId(uid) && (isOwner(uid) || isAdmin());
+        allow create: if isValidId(uid) && isValidId(diagramId) && isOwner(uid)
+          && isValidLayeredDiagram(incoming(), uid, diagramId)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time;
+        allow update: if isValidId(uid) && isValidId(diagramId) && isOwner(uid)
+          && isValidLayeredDiagram(incoming(), uid, diagramId)
+          && incoming().id == existing().id
+          && incoming().ownerId == existing().ownerId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly(['title', 'prompt', 'linkedStackId', 'svgMarkup', 'layerCount', 'updatedAt']);
+        allow delete: if isValidId(uid) && isValidId(diagramId) && (isOwner(uid) || isAdmin());
+      }
+    }
+
+    // 2. Team Workspaces (Master Gate via members subcollection)
+    match /workspaces/{workspaceId} {
+      allow get: if isValidId(workspaceId) && (isWorkspaceMember(workspaceId) || isAdmin());
+      allow list: if isVerifiedUser() && (resource.data.ownerId == request.auth.uid || isAdmin());
+      allow create: if isValidId(workspaceId) && isVerifiedUser()
+        && isValidWorkspace(incoming(), workspaceId)
+        && incoming().ownerId == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && existsAfter(/databases/$(database)/documents/workspaces/$(workspaceId)/members/$(request.auth.uid));
+      allow update: if isValidId(workspaceId) && (isWorkspaceOwner(workspaceId) || isAdmin())
+        && isValidWorkspace(incoming(), workspaceId)
+        && incoming().id == existing().id
+        && incoming().ownerId == existing().ownerId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'description', 'updatedAt']);
+      allow delete: if isValidId(workspaceId) && (isWorkspaceOwner(workspaceId) || isAdmin());
+
+      match /members/{memberUid} {
+        allow get: if isValidId(workspaceId) && isValidId(memberUid) && (isWorkspaceMember(workspaceId) || isOwner(memberUid) || isAdmin());
+        allow list: if isValidId(workspaceId) && (isWorkspaceMember(workspaceId) || isAdmin());
+        allow create: if isValidId(workspaceId) && isValidId(memberUid) && isVerifiedUser()
+          && isValidWorkspaceMember(incoming(), workspaceId, memberUid)
+          && incoming().addedAt == request.time
+          && (
+            (memberUid == request.auth.uid && incoming().role == 'owner' && getAfter(/databases/$(database)/documents/workspaces/$(workspaceId)).data.ownerId == request.auth.uid) ||
+            isWorkspaceOwner(workspaceId) ||
+            isAdmin()
+          );
+        allow update: if isValidId(workspaceId) && isValidId(memberUid) && (isWorkspaceOwner(workspaceId) || isAdmin())
+          && isValidWorkspaceMember(incoming(), workspaceId, memberUid)
+          && incoming().uid == existing().uid
+          && incoming().workspaceId == existing().workspaceId
+          && incoming().addedAt == existing().addedAt
+          && incoming().diff(existing()).affectedKeys().hasOnly(['role', 'displayName']);
+        allow delete: if isValidId(workspaceId) && isValidId(memberUid) && (isWorkspaceOwner(workspaceId) || isOwner(memberUid) || isAdmin());
+      }
+
+      match /stacks/{stackId} {
+        allow get: if isValidId(workspaceId) && isValidId(stackId) && (isWorkspaceMember(workspaceId) || isAdmin());
+        allow list: if isValidId(workspaceId) && (isWorkspaceMember(workspaceId) || isAdmin());
+        allow create: if isValidId(workspaceId) && isValidId(stackId) && (isWorkspaceEditor(workspaceId) || isAdmin())
+          && isValidTeamStack(incoming(), workspaceId, stackId)
+          && incoming().authorId == request.auth.uid
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time;
+        allow update: if isValidId(workspaceId) && isValidId(stackId) && (isWorkspaceEditor(workspaceId) || isAdmin())
+          && isValidTeamStack(incoming(), workspaceId, stackId)
+          && incoming().id == existing().id
+          && incoming().workspaceId == existing().workspaceId
+          && incoming().authorId == existing().authorId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'description', 'exportPreset', 'assignments', 'updatedAt']);
+        allow delete: if isValidId(workspaceId) && isValidId(stackId) && (isWorkspaceEditor(workspaceId) || isAdmin());
+      }
+
+      match /diagrams/{diagramId} {
+        allow get: if isValidId(workspaceId) && isValidId(diagramId) && (isWorkspaceMember(workspaceId) || isAdmin());
+        allow list: if isValidId(workspaceId) && (isWorkspaceMember(workspaceId) || isAdmin());
+        allow create: if isValidId(workspaceId) && isValidId(diagramId) && (isWorkspaceEditor(workspaceId) || isAdmin())
+          && isValidTeamDiagram(incoming(), workspaceId, diagramId)
+          && incoming().authorId == request.auth.uid
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time;
+        allow update: if isValidId(workspaceId) && isValidId(diagramId) && (isWorkspaceEditor(workspaceId) || isAdmin())
+          && isValidTeamDiagram(incoming(), workspaceId, diagramId)
+          && incoming().id == existing().id
+          && incoming().workspaceId == existing().workspaceId
+          && incoming().authorId == existing().authorId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly(['title', 'prompt', 'svgMarkup', 'layerCount', 'updatedAt']);
+        allow delete: if isValidId(workspaceId) && isValidId(diagramId) && (isWorkspaceEditor(workspaceId) || isAdmin());
+      }
+    }
+
+    // 3. Public Provider Change Alerts (Admin Write Only)
+    match /providerAlerts/{alertId} {
+      allow get: if isValidId(alertId);
+      allow list: if true;
+      allow create: if isValidId(alertId) && isAdmin()
+        && isValidProviderAlert(incoming(), alertId)
+        && incoming().createdAt == request.time;
+      allow update: if isValidId(alertId) && isAdmin()
+        && isValidProviderAlert(incoming(), alertId)
+        && incoming().id == existing().id
+        && incoming().createdAt == existing().createdAt
+        && incoming().diff(existing()).affectedKeys().hasOnly(['providerId', 'severity', 'title', 'summary', 'authorId']);
+      allow delete: if isValidId(alertId) && isAdmin();
+    }
+
+    // 4. Trusted Admin Registry (Server Admin SDK writes only; clients cannot self-escalate or bypass audit logs)
+    match /admins/{uid} {
+      allow get: if isValidId(uid) && (isOwner(uid) || isAdmin());
+      allow list: if isAdmin();
+      allow create, update, delete: if false;
+    }
+  }
+}

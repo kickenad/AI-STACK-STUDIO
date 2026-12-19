@@ -1,0 +1,6 @@
+{
+  "name": "AI Stack Studio",
+  "description": "Developer infrastructure workspace for discovering verified free AI APIs, testing multi-provider failover stacks, modeling token costs, and generating editable layered architecture diagrams.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
