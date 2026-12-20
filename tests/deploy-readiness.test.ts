@@ -74,8 +74,7 @@ spec:
               value: production
             - name: PADDLE_ENV
               value: production
-            - name: BILLING_MAINTENANCE_MODE
-              value: "true"
+            - name: BILLING_MAINTENANCE_MODE\n              value: "true"
             - name: PG_POOL_MAX
               value: "${pgPoolMax}"
             - name: MAX_CLOUD_RUN_INSTANCES
@@ -373,5 +372,51 @@ describe.skipIf(!hasPostgres)('Phase 5 Forward-Only Rollback Compatibility & Liv
     expect(liveReport.ok).toBe(true);
     expect(liveReport.nonApplicationConnections).toBeLessThanOrEqual(5);
     expect(liveReport.excludedBackgroundWorkers).toBeGreaterThanOrEqual(1);
+  });
+
+  it('7. Amendment E & A: Manifest validator preserves BILLING_MAINTENANCE_MODE="true" in preparation, rejects unapproved disable, allows authorized post-cutover, and rejects deprecated/shut-down demo models', () => {
+    const prepOk = validateCloudRunManifest({ yamlContent: buildManifestYaml() });
+    expect(prepOk.ok).toBe(true);
+
+    const unapprovedDisableYaml = buildManifestYaml().replace(
+      'BILLING_MAINTENANCE_MODE\n              value: "true"',
+      'BILLING_MAINTENANCE_MODE\n              value: "false"'
+    );
+    const prepFail = validateCloudRunManifest({ yamlContent: unapprovedDisableYaml });
+    expect(prepFail.ok).toBe(false);
+    expect(prepFail.errors.join(' ')).toContain('UNAPPROVED_BILLING_MAINTENANCE_DISABLE');
+
+    const cutoverOk = validateCloudRunManifest({
+      yamlContent: unapprovedDisableYaml,
+      deploymentPhase: 'post_cutover',
+      allowBillingCutover: true
+    });
+    expect(cutoverOk.ok).toBe(true);
+
+    const cutoverStillPaused = validateCloudRunManifest({
+      yamlContent: buildManifestYaml(),
+      deploymentPhase: 'post_cutover',
+      allowBillingCutover: true
+    });
+    expect(cutoverStillPaused.ok).toBe(false);
+    expect(cutoverStillPaused.errors.join(' ')).toContain('POST_CUTOVER_MAINTENANCE_STILL_ENABLED');
+
+    const deprecatedDemoYaml = buildManifestYaml({
+      extraEnvYaml: '            - name: OPENAI_DEMO_PRIMARY_MODEL\n              value: "gpt-4.1-mini"'
+    });
+    const depModelRes = validateCloudRunManifest({ yamlContent: deprecatedDemoYaml });
+    expect(depModelRes.ok).toBe(false);
+    expect(depModelRes.errors.join(' ')).toContain('INVALID_DEMO_MODEL_OPENAI_DEMO_PRIMARY_MODEL');
+
+    const shutdownDemoYaml = buildManifestYaml({
+      extraEnvYaml: '            - name: OPENAI_DEMO_PRIMARY_MODEL\n              value: "gpt-4.1-nano"'
+    });
+    const shutModelRes = validateCloudRunManifest({ yamlContent: shutdownDemoYaml });
+    expect(shutModelRes.ok).toBe(false);
+    expect(shutModelRes.errors.join(' ')).toContain('INVALID_DEMO_MODEL_OPENAI_DEMO_PRIMARY_MODEL');
+
+    const repoManifestPath = path.resolve(process.cwd(), 'deploy/cloud-run.service.yaml');
+    const repoResult = validateCloudRunManifest({ manifestPath: repoManifestPath });
+    expect(repoResult.ok).toBe(true);
   });
 });

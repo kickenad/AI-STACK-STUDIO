@@ -59,6 +59,26 @@ spec:
                 secretKeyRef:
                   name: openai-api-key
                   key: latest
+            - name: OPENAI_DEMO_ENABLED
+              value: "true"
+            - name: OPENAI_DEMO_PRIMARY_MODEL
+              value: "gpt-6-luna"
+            - name: OPENAI_DEMO_FALLBACK_MODEL
+              value: "gpt-6.1-terra"
+            - name: OPENAI_DEMO_FALLBACK_ENABLED
+              value: "true"
+            - name: OPENAI_DEMO_DAILY_REQUEST_LIMIT
+              value: "200"
+            - name: OPENAI_DEMO_DAILY_USD_LIMIT
+              value: "1.00"
+            - name: OPENAI_DEMO_MAX_OUTPUT_TOKENS
+              value: "320"
+            - name: TRUST_CLOUDFLARE_PROXY
+              value: "true"
+            - name: TURNSTILE_EXPECTED_HOSTNAMES
+              value: "stack.rajibsai.com"
+            - name: TURNSTILE_EXPECTED_ACTION
+              value: "support_demo"
           volumeMounts:
             - name: cloudsql
               mountPath: /cloudsql
