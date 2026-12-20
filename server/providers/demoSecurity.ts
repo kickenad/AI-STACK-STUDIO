@@ -85,8 +85,9 @@ export interface VerifiedClientIpResult {
  * Amendment C: Verified client IP extraction.
  * - Never trusts X-Forwarded-For or CF-Connecting-IP merely because the header exists.
  * - When TRUST_CLOUDFLARE_PROXY=true:
- *   1. If CLOUDFLARE_ORIGIN_VERIFY_SECRET is set, requires a matching X-Origin-Verify header
- *      (constant-time compare) to prove the request traversed the approved Cloudflare edge.
+ *   1. Requires CLOUDFLARE_ORIGIN_VERIFY_SECRET to be configured (fails closed if empty) and
+ *      requires a matching X-Origin-Verify header (constant-time compare) to prove the request
+ *      traversed the approved Cloudflare edge.
  *   2. Requires cf-ray header and a syntactically valid IP in CF-Connecting-IP.
  *   3. Rejects spoofed or unverified direct-origin requests rather than falling back to X-Forwarded-For.
  * - When TRUST_CLOUDFLARE_PROXY=false (local dev / direct tests):
@@ -97,15 +98,21 @@ export function extractVerifiedClientIp(
   config: Pick<DemoSecurityConfig, 'trustCloudflareProxy' | 'cloudflareOriginVerifySecret'>
 ): VerifiedClientIpResult {
   if (config.trustCloudflareProxy) {
-    if (config.cloudflareOriginVerifySecret) {
-      const originHeader = req.headers['x-origin-verify'];
-      const suppliedSecret = Array.isArray(originHeader) ? originHeader[0] : originHeader;
-      if (!suppliedSecret || !timingSafeStringEqual(suppliedSecret.trim(), config.cloudflareOriginVerifySecret)) {
-        return {
-          ok: false,
-          reason: 'Request did not arrive through the verified Cloudflare ingress path.'
-        };
-      }
+    const expectedOriginSecret = config.cloudflareOriginVerifySecret.trim();
+    if (!expectedOriginSecret) {
+      return {
+        ok: false,
+        reason: 'Cloudflare origin verification secret is not configured; refusing unverified proxy headers (fail closed).'
+      };
+    }
+
+    const originHeader = req.headers['x-origin-verify'];
+    const suppliedSecret = Array.isArray(originHeader) ? originHeader[0] : originHeader;
+    if (!suppliedSecret || !timingSafeStringEqual(suppliedSecret.trim(), expectedOriginSecret)) {
+      return {
+        ok: false,
+        reason: 'Request did not arrive through the verified Cloudflare ingress path.'
+      };
     }
 
     const cfRayHeader = req.headers['cf-ray'];

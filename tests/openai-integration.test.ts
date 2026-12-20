@@ -1115,10 +1115,19 @@ describe('AI Stack Studio — OpenAI Integration, Security & Gateway Suite (Phas
     expect(stricterFromLive.ok).toBe(false);
     expect(stricterFromLive.state).toBe('shutdown');
     expect(stricterFromLive.shutdownDate).toBe('2026-11-01');
+
+    // 3. o4-mini shut down on 2026-10-23 must be rejected as shutdown with gpt-6.1-terra replacement
+    const o4MiniLifecycle = evaluateModelLifecycle('o4-mini', {
+      now: new Date('2026-12-20T00:00:00.000Z')
+    });
+    expect(o4MiniLifecycle.ok).toBe(false);
+    expect(o4MiniLifecycle.state).toBe('shutdown');
+    expect(o4MiniLifecycle.shutdownDate).toBe('2026-10-23');
+    expect(o4MiniLifecycle.recommendedReplacement).toBe('gpt-6.1-terra');
   });
 
   it('Final Gate Suite 2: Model default scrub confirms zero deprecated defaults across config, exporters, demo, and UI', () => {
-    const deprecatedIds = ['gpt-4.1-nano', 'gpt-4.1-mini', 'gpt-4o-mini', 'gpt-4.1', 'gpt-4o'];
+    const deprecatedIds = ['gpt-4.1-nano', 'gpt-4.1-mini', 'gpt-4o-mini', 'gpt-4.1', 'gpt-4o', 'o4-mini'];
 
     // Default constants and env fallback
     expect(deprecatedIds).not.toContain(DEFAULT_OPENAI_MODEL);
@@ -1285,6 +1294,20 @@ describe('AI Stack Studio — OpenAI Integration, Security & Gateway Suite (Phas
     expect(validCf.ok).toBe(true);
     expect(validCf.ip).toBe('203.0.113.10');
     expect(validCf.source).toBe('cloudflare');
+
+    // Fail-closed: when trustCloudflareProxy=true and cloudflareOriginVerifySecret is empty, reject even with cf-ray + CF-Connecting-IP
+    const emptySecretFailClosed = extractVerifiedClientIp(
+      { headers: { 'cf-ray': 'abc-SIN', 'cf-connecting-ip': '203.0.113.10' }, socket: { remoteAddress: '10.0.0.1' } as never },
+      { trustCloudflareProxy: true, cloudflareOriginVerifySecret: '' }
+    );
+    expect(emptySecretFailClosed.ok).toBe(false);
+    expect(emptySecretFailClosed.reason).toMatch(/origin verification secret is not configured|fail closed/i);
+
+    const whitespaceSecretFailClosed = extractVerifiedClientIp(
+      { headers: { 'x-origin-verify': '   ', 'cf-ray': 'abc-SIN', 'cf-connecting-ip': '203.0.113.10' }, socket: { remoteAddress: '10.0.0.1' } as never },
+      { trustCloudflareProxy: true, cloudflareOriginVerifySecret: '   ' }
+    );
+    expect(whitespaceSecretFailClosed.ok).toBe(false);
 
     // When trustCloudflareProxy=false, spoofed X-Forwarded-For and CF-Connecting-IP are ignored in favor of socket IP
     const localIp = extractVerifiedClientIp(

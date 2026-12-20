@@ -214,6 +214,7 @@ export function validateCloudRunManifest(options: ManifestValidationOptions = {}
   }
 
   const envMap: Record<string, string> = {};
+  const secretKeyRefMap: Record<string, { name: string; key: string }> = {};
   const rawEnvList = Array.isArray(primaryContainer?.env)
     ? (primaryContainer.env as Array<Record<string, unknown>>)
     : [];
@@ -229,6 +230,20 @@ export function validateCloudRunManifest(options: ManifestValidationOptions = {}
       duplicateEnvKeys.push(name);
     }
     envMap[name] = item.value === undefined || item.value === null ? '' : String(item.value);
+    const valueFrom = item.valueFrom as Record<string, unknown> | undefined;
+    const secretKeyRef = valueFrom?.secretKeyRef as Record<string, unknown> | undefined;
+    if (
+      secretKeyRef &&
+      typeof secretKeyRef.name === 'string' &&
+      secretKeyRef.name.trim() &&
+      typeof secretKeyRef.key === 'string' &&
+      secretKeyRef.key.trim()
+    ) {
+      secretKeyRefMap[name] = {
+        name: secretKeyRef.name.trim(),
+        key: secretKeyRef.key.trim()
+      };
+    }
   }
   if (duplicateEnvKeys.length > 0) {
     errors.push(`DUPLICATE_ENV_VARS: Duplicate container env entries: ${duplicateEnvKeys.join(', ')}.`);
@@ -275,6 +290,16 @@ export function validateCloudRunManifest(options: ManifestValidationOptions = {}
       if (!lifecycle.ok) {
         errors.push(`INVALID_DEMO_MODEL_${modelKey}: ${lifecycle.reason ?? `Model "${modelId}" is not active.`}`);
       }
+    }
+  }
+
+  // Rule 6 / Amendment C: TRUST_CLOUDFLARE_PROXY="true" requires CLOUDFLARE_ORIGIN_VERIFY_SECRET via Secret Manager secretKeyRef
+  const trustCfProxy = (envMap['TRUST_CLOUDFLARE_PROXY'] ?? '').trim().toLowerCase();
+  if (trustCfProxy === 'true' || trustCfProxy === '1') {
+    if (!secretKeyRefMap['CLOUDFLARE_ORIGIN_VERIFY_SECRET']) {
+      errors.push(
+        'MISSING_CLOUDFLARE_ORIGIN_VERIFY_SECRET: Manifest sets TRUST_CLOUDFLARE_PROXY="true" without configuring CLOUDFLARE_ORIGIN_VERIFY_SECRET via Secret Manager secretKeyRef.'
+      );
     }
   }
 

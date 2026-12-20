@@ -76,7 +76,7 @@ Each encrypted credential stored in `provider_connections.encrypted_secret` is a
 - **Express `trust proxy`:** Defaults to `false` (never an arbitrary hop count such as `1`). Explicit verified load-balancer CIDRs may be configured via `TRUST_PROXY_CIDRS` if needed.
 - **Verified Client IP (`extractVerifiedClientIp`):**
   - Never trusts `X-Forwarded-For` or `CF-Connecting-IP` merely because the header is present.
-  - When `TRUST_CLOUDFLARE_PROXY=true`: requires `cf-ray`, a syntactically valid `CF-Connecting-IP`, and (when `CLOUDFLARE_ORIGIN_VERIFY_SECRET` is configured) a constant-time verified `X-Origin-Verify` header proving the request traversed the approved Cloudflare ingress path. Direct-origin spoofed requests without a verified client IP are rejected with HTTP `403 UNVERIFIED_CLIENT_IP`.
+  - When `TRUST_CLOUDFLARE_PROXY=true`: requires `CLOUDFLARE_ORIGIN_VERIFY_SECRET` (configured via Secret Manager `secretKeyRef`, failing closed if empty), a constant-time verified `X-Origin-Verify` header proving the request traversed the approved Cloudflare ingress path, `cf-ray`, and a syntactically valid `CF-Connecting-IP`. Direct-origin spoofed requests or unconfigured origin secrets are rejected fail-closed with HTTP `403 UNVERIFIED_CLIENT_IP`.
   - When `TRUST_CLOUDFLARE_PROXY=false` (local dev/tests): uses `req.socket.remoteAddress` directly.
 - **Bounded Per-Instance Rate Limiter (`SlidingWindowLimiter`):** Enforces a hard `maxKeys` cap (default `10,000`) and evicts expired entries. Documented as **per-instance burst protection only**; global cross-instance limits are enforced atomically in the database.
 

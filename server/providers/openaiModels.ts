@@ -98,13 +98,13 @@ export const OPENAI_MODEL_REGISTRY: readonly ModelMetadata[] = [
   },
   {
     id: 'o4-mini',
-    displayName: 'o4-mini',
+    displayName: 'o4-mini (Shut Down 2026-10-23)',
     provider: 'openai',
     family: 'o-series',
-    availability: 'ga',
-    lifecycleState: 'active',
-    shutdownDate: null,
-    recommendedReplacement: null,
+    availability: 'deprecated',
+    lifecycleState: 'shutdown',
+    shutdownDate: '2026-10-23',
+    recommendedReplacement: 'gpt-6.1-terra',
     supportsTextGeneration: true,
     supportsResponsesApi: true,
     supportsChatCompletions: true,
@@ -114,8 +114,8 @@ export const OPENAI_MODEL_REGISTRY: readonly ModelMetadata[] = [
     maxOutputTokens: 100_000,
     inputCostPer1MUsd: 1.1,
     outputCostPer1MUsd: 4.4,
-    recommendedFor: ['reasoning', 'debugging', 'technical_support'],
-    compatibleFallbacks: ['gpt-6.2-sol', 'gpt-6.1-terra']
+    recommendedFor: [],
+    compatibleFallbacks: []
   },
   {
     id: 'gpt-4.1-mini',

@@ -262,20 +262,6 @@ const REFERENCE_OPENAI_MODELS: ModelMeta[] = [
     outputCostPer1MUsd: 40.0,
     recommendedFor: ['complex-reasoning', 'coding'],
     compatibleFallbacks: ['gpt-6.2-sol', 'gpt-6.1-terra']
-  },
-  {
-    id: 'o4-mini',
-    displayName: 'o4-mini',
-    family: 'o-series',
-    availability: 'ga',
-    supportsTextGeneration: true,
-    supportsResponsesApi: true,
-    contextWindow: 200_000,
-    maxOutputTokens: 100_000,
-    inputCostPer1MUsd: 1.1,
-    outputCostPer1MUsd: 4.4,
-    recommendedFor: ['reasoning', 'math', 'code-analysis'],
-    compatibleFallbacks: ['gpt-6.2-sol', 'gpt-6.1-terra']
   }
 ];
 

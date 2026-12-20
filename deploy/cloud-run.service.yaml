@@ -75,6 +75,11 @@ spec:
               value: "320"
             - name: TRUST_CLOUDFLARE_PROXY
               value: "true"
+            - name: CLOUDFLARE_ORIGIN_VERIFY_SECRET
+              valueFrom:
+                secretKeyRef:
+                  name: cloudflare-origin-verify-secret
+                  key: latest
             - name: TURNSTILE_EXPECTED_HOSTNAMES
               value: "stack.rajibsai.com"
             - name: TURNSTILE_EXPECTED_ACTION

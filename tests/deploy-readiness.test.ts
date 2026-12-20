@@ -419,6 +419,36 @@ describe('Final Engineering Gate — Manifest Billing Maintenance & Evidence Acc
     expect(shutModelRes.ok).toBe(false);
     expect(shutModelRes.errors.join(' ')).toContain('INVALID_DEMO_MODEL_OPENAI_DEMO_PRIMARY_MODEL');
 
+    const shutdownO4MiniYaml = buildManifestYaml({
+      extraEnvYaml: '            - name: OPENAI_DEMO_FALLBACK_MODEL\n              value: "o4-mini"'
+    });
+    const shutO4Res = validateCloudRunManifest({ yamlContent: shutdownO4MiniYaml });
+    expect(shutO4Res.ok).toBe(false);
+    expect(shutO4Res.errors.join(' ')).toContain('INVALID_DEMO_MODEL_OPENAI_DEMO_FALLBACK_MODEL');
+
+    // Rule 6: TRUST_CLOUDFLARE_PROXY="true" requires CLOUDFLARE_ORIGIN_VERIFY_SECRET via secretKeyRef
+    const cfWithoutSecretYaml = buildManifestYaml({
+      extraEnvYaml: '            - name: TRUST_CLOUDFLARE_PROXY\n              value: "true"'
+    });
+    const cfWithoutSecretRes = validateCloudRunManifest({ yamlContent: cfWithoutSecretYaml });
+    expect(cfWithoutSecretRes.ok).toBe(false);
+    expect(cfWithoutSecretRes.errors.join(' ')).toContain('MISSING_CLOUDFLARE_ORIGIN_VERIFY_SECRET');
+
+    const cfWithPlaintextSecretYaml = buildManifestYaml({
+      extraEnvYaml:
+        '            - name: TRUST_CLOUDFLARE_PROXY\n              value: "true"\n            - name: CLOUDFLARE_ORIGIN_VERIFY_SECRET\n              value: "not-a-secret-ref"'
+    });
+    const cfWithPlaintextRes = validateCloudRunManifest({ yamlContent: cfWithPlaintextSecretYaml });
+    expect(cfWithPlaintextRes.ok).toBe(false);
+    expect(cfWithPlaintextRes.errors.join(' ')).toContain('MISSING_CLOUDFLARE_ORIGIN_VERIFY_SECRET');
+
+    const cfWithSecretRefYaml = buildManifestYaml({
+      extraEnvYaml:
+        '            - name: TRUST_CLOUDFLARE_PROXY\n              value: "true"\n            - name: CLOUDFLARE_ORIGIN_VERIFY_SECRET\n              valueFrom:\n                secretKeyRef:\n                  name: cloudflare-origin-verify-secret\n                  key: latest'
+    });
+    const cfWithSecretRefRes = validateCloudRunManifest({ yamlContent: cfWithSecretRefYaml });
+    expect(cfWithSecretRefRes.ok).toBe(true);
+
     const repoManifestPath = path.resolve(process.cwd(), 'deploy/cloud-run.service.yaml');
     const repoResult = validateCloudRunManifest({ manifestPath: repoManifestPath });
     expect(repoResult.ok).toBe(true);
