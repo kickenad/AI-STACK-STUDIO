@@ -4,6 +4,10 @@ export type CredentialMode = 'PLATFORM_MANAGED' | 'CUSTOMER_BYOK';
 
 export type ConnectionStatus = 'connected' | 'invalid' | 'revoked' | 'expired' | 'unconfigured';
 
+export type ValidationStatus = ConnectionStatus | 'inconclusive';
+
+export type ModelLifecycleState = 'active' | 'deprecated' | 'shutdown';
+
 export type ProviderErrorCode =
   | 'INVALID_API_KEY'
   | 'EXPIRED_OR_REVOKED_KEY'
@@ -20,6 +24,13 @@ export type ProviderErrorCode =
   | 'QUOTA_EXCEEDED'
   | 'BILLING_MAINTENANCE'
   | 'ENTITLEMENT_DENIED'
+  | 'PERMISSION_DENIED'
+  | 'MODEL_DEPRECATED'
+  | 'MODEL_SHUTDOWN'
+  | 'TURNSTILE_FAILED'
+  | 'DEMO_DISABLED'
+  | 'DEMO_BUDGET_EXCEEDED'
+  | 'UNVERIFIED_CLIENT_IP'
   | 'UNCONFIGURED';
 
 export interface ProviderErrorInit {
@@ -104,7 +115,7 @@ export interface GenerationResponse {
 
 export interface KeyValidationResult {
   valid: boolean;
-  status: ConnectionStatus;
+  status: ValidationStatus;
   checkedAt: string;
   latencyMs: number;
   requestId: string;
@@ -119,6 +130,9 @@ export interface ModelMetadata {
   provider: ProviderId;
   family: string;
   availability: 'ga' | 'preview' | 'deprecated';
+  lifecycleState: ModelLifecycleState;
+  shutdownDate?: string | null;
+  recommendedReplacement?: string | null;
   supportsTextGeneration: boolean;
   supportsResponsesApi: boolean;
   supportsChatCompletions: boolean;
@@ -137,6 +151,7 @@ export interface ProviderAdapter {
   listModels(): ModelMetadata[];
   getModel(modelId: string): ModelMetadata | undefined;
   validateKey(apiKey: string, options?: { timeoutMs?: number; requestId?: string; signal?: AbortSignal }): Promise<KeyValidationResult>;
+  listProjectModels?(apiKey: string, options?: { timeoutMs?: number; requestId?: string; signal?: AbortSignal }): Promise<Array<{ id: string; shutdown_date?: string | null; deprecated?: boolean }>>;
   generateText(apiKey: string, request: GenerationRequest): Promise<GenerationResponse>;
 }
 
