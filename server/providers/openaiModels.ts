@@ -351,7 +351,31 @@ export function evaluateModelLifecycle(
     };
   }
 
-  const effectiveShutdownDate = liveEntry?.shutdown_date ?? registryMeta?.shutdownDate ?? null;
+  // Missing deprecation metadata guard: if a model is not in the dated registry and live /v1/models
+  // omits deprecation/shutdown metadata, fail conservatively rather than treating it as active.
+  if (!registryMeta && liveEntry && liveEntry.shutdown_date === undefined && liveEntry.deprecated === undefined) {
+    return {
+      ok: false,
+      modelId: trimmed,
+      state: 'unavailable',
+      shutdownDate: null,
+      recommendedReplacement: DEFAULT_OPENAI_MODEL,
+      errorCode: 'MODEL_INCOMPATIBLE',
+      reason: `Model "${trimmed}" is missing verified deprecation and lifecycle metadata (not in dated registry and no lifecycle fields returned by /v1/models).`
+    };
+  }
+
+  // If both live /v1/models and the dated deprecation table provide a shutdown date, take the earlier (stricter) one.
+  const liveShutdownMs = parseUtcDateMs(liveEntry?.shutdown_date);
+  const registryShutdownMs = parseUtcDateMs(registryMeta?.shutdownDate);
+  let effectiveShutdownDate: string | null = null;
+  if (liveShutdownMs !== null && registryShutdownMs !== null) {
+    effectiveShutdownDate = liveShutdownMs <= registryShutdownMs
+      ? (liveEntry!.shutdown_date ?? null)
+      : (registryMeta!.shutdownDate ?? null);
+  } else {
+    effectiveShutdownDate = liveEntry?.shutdown_date ?? registryMeta?.shutdownDate ?? null;
+  }
   const shutdownMs = parseUtcDateMs(effectiveShutdownDate);
   const isShutdownByDate = shutdownMs !== null && shutdownMs <= nowUtcDayMs;
   const isShutdownByRegistry = registryMeta?.lifecycleState === 'shutdown';

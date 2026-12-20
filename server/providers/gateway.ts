@@ -111,6 +111,9 @@ export interface GatewayGenerateInput {
   allowFundingSourceSwitch?: false;
   budgetScope?: 'user_plan' | 'public_demo';
   demoLimits?: { dailyRequestLimit: number; dailyUsdLimit: number };
+  maxRetries?: number;
+  maxExecutionMs?: number;
+  reservationTtlMs?: number;
 }
 
 export interface GatewayGenerateOutput extends GenerationResponse {
@@ -161,12 +164,32 @@ export class AIProviderGateway {
     apiKey: string,
     model: string,
     input: GatewayGenerateInput,
-    requestId: string
+    requestId: string,
+    executionSignal?: AbortSignal,
+    maxRetriesOverride?: number,
+    deadlineMs?: number
   ): Promise<{ response: GenerationResponse; attempts: number }> {
     let attempts = 0;
     let lastError: ProviderError | null = null;
+    const effectiveMaxRetries = Math.min(this.maxRetries, Math.max(0, maxRetriesOverride ?? this.maxRetries));
 
-    for (let attempt = 0; attempt <= this.maxRetries; attempt++) {
+    for (let attempt = 0; attempt <= effectiveMaxRetries; attempt++) {
+      if (executionSignal?.aborted || (deadlineMs !== undefined && Date.now() >= deadlineMs)) {
+        throw new ProviderError({
+          code: 'TIMEOUT',
+          message: 'Bounded execution deadline exceeded before upstream completion.',
+          httpStatus: 504,
+          retryable: true,
+          provider: adapter.providerId,
+          requestId
+        });
+      }
+      const remainingMs = deadlineMs !== undefined ? Math.max(50, deadlineMs - Date.now()) : undefined;
+      const attemptTimeoutMs =
+        remainingMs !== undefined && input.timeoutMs !== undefined
+          ? Math.min(input.timeoutMs, remainingMs)
+          : (remainingMs ?? input.timeoutMs);
+
       attempts += 1;
       try {
         const response = await adapter.generateText(apiKey, {
@@ -176,9 +199,9 @@ export class AIProviderGateway {
           messages: input.messages,
           maxOutputTokens: input.maxOutputTokens,
           temperature: input.temperature,
-          timeoutMs: input.timeoutMs,
+          timeoutMs: attemptTimeoutMs,
           requestId,
-          signal: input.signal,
+          signal: executionSignal ?? input.signal,
           apiStyle: input.apiStyle
         });
         this.circuitBreaker.recordSuccess(adapter.providerId, model);
@@ -205,7 +228,17 @@ export class AIProviderGateway {
 
         this.circuitBreaker.recordTransientFailure(adapter.providerId, model);
 
-        if (attempt < this.maxRetries) {
+        if (attempt < effectiveMaxRetries) {
+          if (executionSignal?.aborted || (deadlineMs !== undefined && Date.now() >= deadlineMs)) {
+            throw new ProviderError({
+              code: 'TIMEOUT',
+              message: 'Bounded execution deadline exceeded during retry backoff.',
+              httpStatus: 504,
+              retryable: true,
+              provider: adapter.providerId,
+              requestId
+            });
+          }
           const retryAfterMs = providerErr.retryAfterSeconds
             ? Math.min(2000, providerErr.retryAfterSeconds * 1000)
             : this.baseBackoffMs * Math.pow(2, attempt);
@@ -302,11 +335,16 @@ export class AIProviderGateway {
         reservedEstimatedCostUsd = Math.max(primaryMaxCost, fallbackMaxCost);
 
         let reservation;
+        // Rule 5: Guarantee reservation TTL strictly exceeds bounded demo execution time + reconciliation buffer
+        const boundedDemoExecMs = Math.max(100, input.maxExecutionMs ?? 25_000);
+        const demoReservationTtlMs = Math.max(input.reservationTtlMs ?? 90_000, boundedDemoExecMs + 30_000);
+
         try {
           reservation = await this.store.reserveDemoOpenAIUsage(
             dailyRequestLimit,
             dailyUsdLimit,
-            reservedEstimatedCostUsd
+            reservedEstimatedCostUsd,
+            demoReservationTtlMs
           );
         } catch {
           // Amendment B #7: Fail closed if budget state cannot be verified
@@ -375,6 +413,31 @@ export class AIProviderGateway {
     const started = Date.now();
     let totalAttempts = 0;
     let circuitTripped = false;
+    const effectiveMaxExecutionMs =
+      input.budgetScope === 'public_demo'
+        ? Math.max(100, input.maxExecutionMs ?? 25_000)
+        : input.maxExecutionMs;
+    const effectiveMaxRetries =
+      input.budgetScope === 'public_demo'
+        ? Math.min(this.maxRetries, Math.max(0, input.maxRetries ?? 1))
+        : input.maxRetries;
+    const deadlineMs = effectiveMaxExecutionMs !== undefined ? started + effectiveMaxExecutionMs : undefined;
+    let deadlineController: AbortController | undefined;
+    let deadlineTimer: ReturnType<typeof setTimeout> | undefined;
+    if (effectiveMaxExecutionMs !== undefined) {
+      deadlineController = new AbortController();
+      if (input.signal) {
+        if (input.signal.aborted) {
+          deadlineController.abort(input.signal.reason);
+        } else {
+          input.signal.addEventListener('abort', () => deadlineController?.abort(input.signal?.reason), { once: true });
+        }
+      }
+      deadlineTimer = setTimeout(() => {
+        deadlineController?.abort(new Error('DEMO_EXECUTION_DEADLINE_EXCEEDED'));
+      }, effectiveMaxExecutionMs);
+    }
+    const executionSignal = deadlineController?.signal ?? input.signal;
 
     try {
       let result: GenerationResponse | null = null;
@@ -394,7 +457,7 @@ export class AIProviderGateway {
         });
       } else {
         try {
-          const exec = await this.executeWithRetries(adapter, resolved.apiKey, primaryModel, input, requestId);
+          const exec = await this.executeWithRetries(adapter, resolved.apiKey, primaryModel, input, requestId, executionSignal, effectiveMaxRetries, deadlineMs);
           result = exec.response;
           totalAttempts += exec.attempts;
         } catch (err) {
@@ -438,7 +501,10 @@ export class AIProviderGateway {
           resolved.apiKey, // Same credential funding source!
           fallbackModel,
           input,
-          requestId
+          requestId,
+          executionSignal,
+          effectiveMaxRetries,
+          deadlineMs
         );
         result = fallbackExec.response;
         totalAttempts += fallbackExec.attempts;
@@ -550,6 +616,8 @@ export class AIProviderGateway {
       });
 
       throw providerErr;
+    } finally {
+      if (deadlineTimer) clearTimeout(deadlineTimer);
     }
   }
 

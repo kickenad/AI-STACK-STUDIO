@@ -25,7 +25,7 @@ When you select **Customer-Owned BYOK (`CUSTOMER_BYOK`)**:
    - Click **Validate & Encrypt Key**.
    - The backend validates the key against `GET https://api.openai.com/v1/models`, encrypts it using Cloud KMS AES-256-GCM envelope encryption, persists only the ciphertext + masked metadata (`sk-...****xxxx`), and clears the browser input immediately.
 5. Go to **Screen 3 — Credential Mode** and confirm **Customer-Owned BYOK** is active.
-6. Go to **Screen 4 — Model Config** and **Screen 7 — Primary / Fallback** to choose your primary OpenAI model (e.g., `gpt-4.1-mini`), compatible fallback model (e.g., `gpt-4o-mini`), temperature, and max output tokens, then click **Save Configuration to Project**.
+6. Go to **Screen 4 — Model Config** and **Screen 7 — Primary / Fallback** to choose your primary OpenAI model (e.g., `gpt-6-luna`), compatible fallback model (e.g., `gpt-6.1-terra`), temperature, and max output tokens, then click **Save Configuration to Project**.
 7. Go to **Screen 5 — Validation** at any time to run live connectivity checks and inspect `checkedAt`, latency, and error codes.
 8. Go to **Screen 6 — API Playground** to execute live OpenAI requests and view token usage, estimated USD cost, latency, and correlation IDs.
 9. Go to **Screen 8 — Usage Dashboard** to audit BYOK usage separately from Platform-Managed usage.

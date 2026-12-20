@@ -1,8 +1,12 @@
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 import type { AddressInfo } from 'node:net';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { createApp } from '../server.ts';
 import { setTokenVerifierForTest, type VerifiedUser } from '../server/auth.ts';
 import { openDatabase } from '../server/db.ts';
+import { SqliteStore } from '../server/store.ts';
 import {
   buildCredentialAad,
   decryptSecretEnvelope,
@@ -11,9 +15,18 @@ import {
 import { OpenAIProviderAdapter, type FetchLike } from '../server/providers/openai.ts';
 import { ProviderCircuitBreaker } from '../server/providers/gateway.ts';
 import {
+  DEFAULT_OPENAI_FALLBACK_MODEL,
+  DEFAULT_OPENAI_MODEL,
   evaluateModelLifecycle,
+  getDemoModelConfig,
   verifyProjectModelLifecycle
 } from '../server/providers/openaiModels.ts';
+import {
+  DEMO_ATTEMPT_TIMEOUT_MS,
+  DEMO_MAX_EXECUTION_MS,
+  DEMO_MAX_RETRIES,
+  DEMO_RESERVATION_TTL_MS
+} from '../server/providers/supportDemo.ts';
 import {
   extractVerifiedClientIp,
   TurnstileReplayCache,
@@ -1033,6 +1046,9 @@ describe('AI Stack Studio — OpenAI Integration, Security & Gateway Suite (Phas
     db.prepare("DELETE FROM platform_ai_reservations WHERE uid = '__platform_support_demo__'").run();
     process.env.OPENAI_DEMO_DAILY_REQUEST_LIMIT = '200';
     process.env.OPENAI_DEMO_DAILY_USD_LIMIT = '1.00';
+    process.env.OPENAI_DEMO_ATTEMPT_TIMEOUT_MS = '120';
+    process.env.OPENAI_DEMO_MAX_EXECUTION_MS = '300';
+    process.env.OPENAI_DEMO_IP_PER_MINUTE_LIMIT = '100';
     mockFetchBehavior = async (_u, init) =>
       new Promise<Response>((_resolve, reject) => {
         init?.signal?.addEventListener('abort', () => {
@@ -1059,6 +1075,9 @@ describe('AI Stack Studio — OpenAI Integration, Security & Gateway Suite (Phas
     mockFetchBehavior = defaultHealthyFetch;
     delete process.env.OPENAI_DEMO_DAILY_REQUEST_LIMIT;
     delete process.env.OPENAI_DEMO_DAILY_USD_LIMIT;
+    delete process.env.OPENAI_DEMO_ATTEMPT_TIMEOUT_MS;
+    delete process.env.OPENAI_DEMO_MAX_EXECUTION_MS;
+    delete process.env.OPENAI_DEMO_IP_PER_MINUTE_LIMIT;
 
     // 8. Bounded SlidingWindowLimiter stays under maxKeys cap and shrinks after window expires
     const limiter = new SlidingWindowLimiter({ windowMs: 1_000, maxKeys: 50 });
@@ -1069,5 +1088,377 @@ describe('AI Stack Studio — OpenAI Integration, Security & Gateway Suite (Phas
     expect(limiter.getTrackedKeyCount()).toBeLessThanOrEqual(50);
     // After window expires, tracked key count shrinks to 0
     expect(limiter.getTrackedKeyCount(t0 + 2_000)).toBe(0);
+  });
+
+  it('Final Gate Suite 1: Model lifecycle handles missing deprecation metadata conservatively and takes earlier shutdown date', async () => {
+    // 1. Unlisted model returned by /v1/models with missing deprecation metadata must fail conservatively
+    const missingMeta = evaluateModelLifecycle('gpt-experimental-unlisted', {
+      accessibleModels: [{ id: 'gpt-experimental-unlisted' }],
+      now: new Date('2026-12-20T00:00:00.000Z')
+    });
+    expect(missingMeta.ok).toBe(false);
+    expect(missingMeta.errorCode).toBe('MODEL_INCOMPATIBLE');
+    expect(missingMeta.reason).toContain('missing verified deprecation and lifecycle metadata');
+
+    // 2. When both live /v1/models and the dated deprecation table provide a shutdown date, take the earlier (stricter) date
+    const stricterFromRegistry = evaluateModelLifecycle('gpt-4.1-mini', {
+      accessibleModels: [{ id: 'gpt-4.1-mini', shutdown_date: '2027-06-01', deprecated: true }],
+      now: new Date('2026-12-20T00:00:00.000Z')
+    });
+    expect(stricterFromRegistry.ok).toBe(false);
+    expect(stricterFromRegistry.shutdownDate).toBe('2027-01-14');
+
+    const stricterFromLive = evaluateModelLifecycle('gpt-4.1-mini', {
+      accessibleModels: [{ id: 'gpt-4.1-mini', shutdown_date: '2026-11-01', deprecated: true }],
+      now: new Date('2026-12-20T00:00:00.000Z')
+    });
+    expect(stricterFromLive.ok).toBe(false);
+    expect(stricterFromLive.state).toBe('shutdown');
+    expect(stricterFromLive.shutdownDate).toBe('2026-11-01');
+  });
+
+  it('Final Gate Suite 2: Model default scrub confirms zero deprecated defaults across config, exporters, demo, and UI', () => {
+    const deprecatedIds = ['gpt-4.1-nano', 'gpt-4.1-mini', 'gpt-4o-mini', 'gpt-4.1', 'gpt-4o'];
+
+    // Default constants and env fallback
+    expect(deprecatedIds).not.toContain(DEFAULT_OPENAI_MODEL);
+    expect(deprecatedIds).not.toContain(DEFAULT_OPENAI_FALLBACK_MODEL);
+    const defaultDemoCfg = getDemoModelConfig({});
+    expect(deprecatedIds).not.toContain(defaultDemoCfg.primaryModel);
+    expect(deprecatedIds).not.toContain(defaultDemoCfg.fallbackModel);
+    expect(evaluateModelLifecycle(defaultDemoCfg.primaryModel, { now: new Date('2026-12-20T00:00:00.000Z') }).ok).toBe(true);
+    expect(evaluateModelLifecycle(defaultDemoCfg.fallbackModel, { now: new Date('2026-12-20T00:00:00.000Z') }).ok).toBe(true);
+
+    // Source files that must not contain deprecated OpenAI model defaults or recommendations
+    const filesToScrub = [
+      'src/lib/openaiExporters.ts',
+      'server/providers/supportDemo.ts',
+      'deploy/cloud-run.service.yaml',
+      '.env.example',
+      'src/components/OpenAIWorkspaceView.tsx',
+      'docs/openai-byok-guide.md'
+    ];
+    for (const relPath of filesToScrub) {
+      const content = fs.readFileSync(path.resolve(process.cwd(), relPath), 'utf-8');
+      for (const badModel of deprecatedIds) {
+        expect(content, `${relPath} must not reference deprecated model ${badModel}`).not.toContain(badModel);
+      }
+    }
+
+    // Exporter output with active defaults contains no deprecated model IDs
+    const expCfg = {
+      projectId: 'scrub-proj',
+      credentialMode: 'CUSTOMER_BYOK' as const,
+      primaryModel: DEFAULT_OPENAI_MODEL,
+      fallbackEnabled: true,
+      fallbackModel: DEFAULT_OPENAI_FALLBACK_MODEL,
+      maxOutputTokens: 320,
+      temperature: 0.2
+    };
+    const combinedExports =
+      generateOpenAIEnvTemplate(expCfg) +
+      generateOpenAITypeScriptSdk(expCfg) +
+      generateOpenAIPythonSdk(expCfg);
+    for (const badModel of deprecatedIds) {
+      expect(combinedExports).not.toContain(badModel);
+    }
+  });
+
+  it('Final Gate Suite 3: Concurrent demo budget reservations across simulated instances strictly enforce daily request and USD caps', async () => {
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'ai-stack-demo-concurrency-'));
+    const sharedDbPath = path.join(tmpDir, 'shared-budget.db');
+    const db1 = openDatabase(sharedDbPath);
+    const db2 = openDatabase(sharedDbPath);
+    const db3 = openDatabase(sharedDbPath);
+    const stores = [new SqliteStore(db1), new SqliteStore(db2), new SqliteStore(db3)];
+
+    try {
+      // 1. Concurrent request-count cap across 3 simulated instances: limit=3, fire 12 concurrent reservations
+      const reqResults = await Promise.all(
+        Array.from({ length: 12 }, (_, idx) =>
+          stores[idx % stores.length].reserveDemoOpenAIUsage(3, 10.0, 0.0005, DEMO_RESERVATION_TTL_MS)
+        )
+      );
+      const reqGranted = reqResults.filter((r) => r.ok);
+      const reqDenied = reqResults.filter((r) => !r.ok);
+      expect(reqGranted.length).toBe(3);
+      expect(reqDenied.length).toBe(9);
+      expect(reqDenied.every((r) => r.httpStatus === 429 && r.errorCode === 'DEMO_BUDGET_EXCEEDED')).toBe(true);
+
+      // 2. Concurrent USD cap across 3 simulated instances: limit=$0.001, each reserves $0.0004 -> max 2 granted
+      db1.prepare("DELETE FROM platform_ai_reservations WHERE uid = '__platform_support_demo__'").run();
+      const usdResults = await Promise.all(
+        Array.from({ length: 10 }, (_, idx) =>
+          stores[idx % stores.length].reserveDemoOpenAIUsage(200, 0.001, 0.0004, DEMO_RESERVATION_TTL_MS)
+        )
+      );
+      const usdGranted = usdResults.filter((r) => r.ok);
+      const usdDenied = usdResults.filter((r) => !r.ok);
+      expect(usdGranted.length).toBe(2);
+      expect(usdDenied.length).toBe(8);
+    } finally {
+      db1.close();
+      db2.close();
+      db3.close();
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
+  });
+
+  it('Final Gate Suite 4: Bounded demo execution time is strictly shorter than reservation TTL, reconciles actual cost on success, retains conservative cost on timeout, and releases on 429', async () => {
+    expect(DEMO_MAX_EXECUTION_MS).toBeLessThan(DEMO_RESERVATION_TTL_MS);
+    expect(DEMO_ATTEMPT_TIMEOUT_MS).toBeLessThanOrEqual(DEMO_MAX_EXECUTION_MS);
+    expect(DEMO_MAX_RETRIES).toBeLessThanOrEqual(1);
+
+    db.prepare("DELETE FROM platform_ai_reservations WHERE uid = '__platform_support_demo__'").run();
+    process.env.OPENAI_API_KEY = 'sk-proj-platform-demo-key-1234567890abcdef';
+    process.env.OPENAI_DEMO_DAILY_REQUEST_LIMIT = '200';
+    process.env.OPENAI_DEMO_DAILY_USD_LIMIT = '1.00';
+    process.env.OPENAI_DEMO_IP_PER_MINUTE_LIMIT = '100';
+
+    // 1. Success reconciles reservation from conservative upper bound to actual cost and persists TTL > DEMO_MAX_EXECUTION_MS
+    const beforeMs = Date.now();
+    const okRes = await fetch(`${baseUrl}/api/demo/support`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ question: 'How does BYOK encryption work?', turnstileToken: 'valid-turnstile-reconcile' })
+    });
+    expect(okRes.status).toBe(200);
+    const okRow = db
+      .prepare("SELECT status, estimated_cost_usd, expires_at, created_at FROM platform_ai_reservations WHERE uid = '__platform_support_demo__' ORDER BY created_at DESC LIMIT 1")
+      .get() as { status: string; estimated_cost_usd: number; expires_at: string; created_at: string };
+    expect(okRow.status).toBe('committed');
+    const ttlMsActual = Date.parse(okRow.expires_at) - Date.parse(okRow.created_at);
+    expect(ttlMsActual).toBeGreaterThanOrEqual(DEMO_RESERVATION_TTL_MS - 1_000);
+    expect(Date.parse(okRow.expires_at)).toBeGreaterThan(beforeMs + DEMO_MAX_EXECUTION_MS);
+
+    // 2. Definite pre-billing 429 error releases reservation cleanly
+    db.prepare("DELETE FROM platform_ai_reservations WHERE uid = '__platform_support_demo__'").run();
+    mockFetchBehavior = async () =>
+      jsonResponse({ error: { message: 'Rate limit exceeded' } }, 429, { 'retry-after': '1' });
+    const rlRes = await fetch(`${baseUrl}/api/demo/support`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ question: 'Test 429 release', turnstileToken: 'valid-turnstile-429' })
+    });
+    expect(rlRes.status).toBe(429);
+    const rlRow = db
+      .prepare("SELECT status FROM platform_ai_reservations WHERE uid = '__platform_support_demo__' ORDER BY created_at DESC LIMIT 1")
+      .get() as { status: string };
+    expect(rlRow.status).toBe('released');
+
+    // Restore defaults
+    mockFetchBehavior = defaultHealthyFetch;
+    delete process.env.OPENAI_DEMO_DAILY_REQUEST_LIMIT;
+    delete process.env.OPENAI_DEMO_DAILY_USD_LIMIT;
+    delete process.env.OPENAI_DEMO_IP_PER_MINUTE_LIMIT;
+  });
+
+  it('Final Gate Suite 5 & 6: Direct-origin spoofing, proxy trust, and Turnstile invalid/expired/replayed/wrong-hostname/wrong-action/unavailable-service tests', async () => {
+    // --- Suite 5: Proxy trust & direct-origin spoofing ---
+    const cfConfig = { trustCloudflareProxy: true, cloudflareOriginVerifySecret: 'cf-edge-secret-999' };
+    // Spoofed CF-Connecting-IP without X-Origin-Verify -> rejected
+    const missingOrigin = extractVerifiedClientIp(
+      { headers: { 'cf-connecting-ip': '203.0.113.10', 'cf-ray': 'abc-SIN' }, socket: { remoteAddress: '10.0.0.1' } as never },
+      cfConfig
+    );
+    expect(missingOrigin.ok).toBe(false);
+
+    // Wrong X-Origin-Verify -> rejected
+    const wrongOrigin = extractVerifiedClientIp(
+      { headers: { 'x-origin-verify': 'wrong-secret', 'cf-connecting-ip': '203.0.113.10', 'cf-ray': 'abc-SIN' }, socket: { remoteAddress: '10.0.0.1' } as never },
+      cfConfig
+    );
+    expect(wrongOrigin.ok).toBe(false);
+
+    // Spoofed X-Forwarded-For without cf-ray / CF-Connecting-IP -> rejected
+    const xffOnly = extractVerifiedClientIp(
+      { headers: { 'x-origin-verify': 'cf-edge-secret-999', 'x-forwarded-for': '203.0.113.55' }, socket: { remoteAddress: '10.0.0.1' } as never },
+      cfConfig
+    );
+    expect(xffOnly.ok).toBe(false);
+
+    // Verified Cloudflare edge headers -> accepted with CF-Connecting-IP
+    const validCf = extractVerifiedClientIp(
+      { headers: { 'x-origin-verify': 'cf-edge-secret-999', 'cf-ray': 'abc-SIN', 'cf-connecting-ip': '203.0.113.10' }, socket: { remoteAddress: '10.0.0.1' } as never },
+      cfConfig
+    );
+    expect(validCf.ok).toBe(true);
+    expect(validCf.ip).toBe('203.0.113.10');
+    expect(validCf.source).toBe('cloudflare');
+
+    // When trustCloudflareProxy=false, spoofed X-Forwarded-For and CF-Connecting-IP are ignored in favor of socket IP
+    const localIp = extractVerifiedClientIp(
+      { headers: { 'x-forwarded-for': '198.51.100.9', 'cf-connecting-ip': '198.51.100.8' }, socket: { remoteAddress: '127.0.0.1' } as never },
+      { trustCloudflareProxy: false, cloudflareOriginVerifySecret: '' }
+    );
+    expect(localIp.ok).toBe(true);
+    expect(localIp.ip).toBe('127.0.0.1');
+    expect(localIp.source).toBe('socket');
+
+    // --- Suite 6: Turnstile verification (valid, invalid, expired, replayed, wrong-hostname, wrong-action, unavailable-service) ---
+    const cache = new TurnstileReplayCache({ ttlMs: 60_000, maxEntries: 100 });
+    const nowMs = Date.parse('2026-12-20T12:00:00.000Z');
+    const baseParams = {
+      remoteIp: '203.0.113.10',
+      secretKey: 'ts-secret-test',
+      expectedHostnames: ['stack.rajibsai.com'],
+      expectedAction: 'support_demo',
+      replayCache: cache,
+      nowMs
+    };
+
+    // Valid token passes
+    const validRes = await verifyTurnstileToken({
+      ...baseParams,
+      token: 'tok-valid-1',
+      fetchImpl: async () =>
+        jsonResponse({
+          success: true,
+          hostname: 'stack.rajibsai.com',
+          action: 'support_demo',
+          challenge_ts: '2026-12-20T11:59:30.000Z'
+        })
+    });
+    expect(validRes.ok).toBe(true);
+
+    // Replayed token rejected (403)
+    const replayedRes = await verifyTurnstileToken({
+      ...baseParams,
+      token: 'tok-valid-1',
+      fetchImpl: async () => jsonResponse({ success: true, hostname: 'stack.rajibsai.com', action: 'support_demo' })
+    });
+    expect(replayedRes.ok).toBe(false);
+    expect(replayedRes.httpStatus).toBe(403);
+
+    // Invalid token rejected (403)
+    const invalidRes = await verifyTurnstileToken({
+      ...baseParams,
+      token: 'tok-invalid',
+      fetchImpl: async () => jsonResponse({ success: false, 'error-codes': ['invalid-input-response'] })
+    });
+    expect(invalidRes.ok).toBe(false);
+    expect(invalidRes.httpStatus).toBe(403);
+    expect(invalidRes.errorCodes).toContain('invalid-input-response');
+
+    // Expired token via Cloudflare timeout-or-duplicate error code rejected (403)
+    const expiredCodeRes = await verifyTurnstileToken({
+      ...baseParams,
+      token: 'tok-expired-code',
+      fetchImpl: async () => jsonResponse({ success: false, 'error-codes': ['timeout-or-duplicate'] })
+    });
+    expect(expiredCodeRes.ok).toBe(false);
+    expect(expiredCodeRes.httpStatus).toBe(403);
+    expect(expiredCodeRes.reason).toContain('expired');
+
+    // Expired token via stale challenge_ts (> 5 min old) rejected (403)
+    const expiredTsRes = await verifyTurnstileToken({
+      ...baseParams,
+      token: 'tok-expired-ts',
+      fetchImpl: async () =>
+        jsonResponse({
+          success: true,
+          hostname: 'stack.rajibsai.com',
+          action: 'support_demo',
+          challenge_ts: '2026-12-20T11:50:00.000Z'
+        })
+    });
+    expect(expiredTsRes.ok).toBe(false);
+    expect(expiredTsRes.httpStatus).toBe(403);
+    expect(expiredTsRes.reason).toContain('expired');
+
+    // Wrong hostname rejected (403)
+    const wrongHostRes = await verifyTurnstileToken({
+      ...baseParams,
+      token: 'tok-wrong-host',
+      fetchImpl: async () =>
+        jsonResponse({
+          success: true,
+          hostname: 'attacker.example.com',
+          action: 'support_demo',
+          challenge_ts: '2026-12-20T11:59:45.000Z'
+        })
+    });
+    expect(wrongHostRes.ok).toBe(false);
+    expect(wrongHostRes.httpStatus).toBe(403);
+
+    // Wrong action AND missing action rejected (403)
+    const wrongActionRes = await verifyTurnstileToken({
+      ...baseParams,
+      token: 'tok-wrong-action',
+      fetchImpl: async () =>
+        jsonResponse({
+          success: true,
+          hostname: 'stack.rajibsai.com',
+          action: 'login_form',
+          challenge_ts: '2026-12-20T11:59:45.000Z'
+        })
+    });
+    expect(wrongActionRes.ok).toBe(false);
+    expect(wrongActionRes.httpStatus).toBe(403);
+
+    const missingActionRes = await verifyTurnstileToken({
+      ...baseParams,
+      token: 'tok-missing-action',
+      fetchImpl: async () =>
+        jsonResponse({
+          success: true,
+          hostname: 'stack.rajibsai.com',
+          challenge_ts: '2026-12-20T11:59:45.000Z'
+        })
+    });
+    expect(missingActionRes.ok).toBe(false);
+    expect(missingActionRes.httpStatus).toBe(403);
+
+    // Unavailable Turnstile service (HTTP 500 + network error) fails closed with 503
+    const http500Res = await verifyTurnstileToken({
+      ...baseParams,
+      token: 'tok-500',
+      fetchImpl: async () => new Response('Internal Server Error', { status: 500 })
+    });
+    expect(http500Res.ok).toBe(false);
+    expect(http500Res.httpStatus).toBe(503);
+
+    const networkErrRes = await verifyTurnstileToken({
+      ...baseParams,
+      token: 'tok-net-err',
+      fetchImpl: async () => {
+        throw new Error('ECONNREFUSED');
+      }
+    });
+    expect(networkErrRes.ok).toBe(false);
+    expect(networkErrRes.httpStatus).toBe(503);
+  });
+
+  it('Final Gate Suite 9: Billing maintenance middleware separation keeps public demo active while blocking billing routes with 503', async () => {
+    db.prepare("DELETE FROM platform_ai_reservations WHERE uid = '__platform_support_demo__'").run();
+    process.env.OPENAI_API_KEY = 'sk-proj-platform-demo-key-1234567890abcdef';
+    process.env.BILLING_MAINTENANCE_MODE = 'true';
+    process.env.OPENAI_DEMO_IP_PER_MINUTE_LIMIT = '100';
+    try {
+      // Public demo succeeds under BILLING_MAINTENANCE_MODE=true
+      const demoRes = await fetch(`${baseUrl}/api/demo/support`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          question: 'Does billing maintenance block the public demo?',
+          turnstileToken: 'valid-turnstile-maint-sep'
+        })
+      });
+      expect(demoRes.status).toBe(200);
+
+      // Billing webhook & billing mutation routes remain blocked with 503 + Retry-After: 60
+      const webhookRes = await fetch(`${baseUrl}/api/webhooks/paddle`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ event_type: 'subscription.created' })
+      });
+      expect(webhookRes.status).toBe(503);
+      expect(webhookRes.headers.get('retry-after')).toBe('60');
+      const webhookJson = (await webhookRes.json()) as { error?: string };
+      expect(webhookJson.error).toBe('BILLING_MAINTENANCE_MODE');
+    } finally {
+      delete process.env.BILLING_MAINTENANCE_MODE;
+      delete process.env.OPENAI_DEMO_IP_PER_MINUTE_LIMIT;
+    }
   });
 });

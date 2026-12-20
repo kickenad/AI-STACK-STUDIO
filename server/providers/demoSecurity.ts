@@ -223,6 +223,7 @@ export async function verifyTurnstileToken(params: {
   expectedHostnames?: string[];
   expectedAction?: string;
   timeoutMs?: number;
+  maxTokenAgeMs?: number;
   fetchImpl?: FetchLike;
   replayCache: TurnstileReplayCache;
   nowMs?: number;
@@ -287,16 +288,33 @@ export async function verifyTurnstileToken(params: {
       success?: boolean;
       hostname?: string;
       action?: string;
+      challenge_ts?: string;
       'error-codes'?: string[];
     };
 
     if (!data.success) {
+      const errorCodes = Array.isArray(data['error-codes']) ? data['error-codes'] : [];
+      const isExpired = errorCodes.includes('timeout-or-duplicate');
       return {
         ok: false,
         httpStatus: 403,
-        reason: 'Turnstile verification failed.',
-        errorCodes: Array.isArray(data['error-codes']) ? data['error-codes'] : []
+        reason: isExpired
+          ? 'Turnstile token has expired or was already used. Please complete a fresh challenge.'
+          : 'Turnstile verification failed.',
+        errorCodes
       };
+    }
+
+    const maxTokenAgeMs = Math.max(1_000, params.maxTokenAgeMs ?? 5 * 60_000);
+    if (typeof data.challenge_ts === 'string' && data.challenge_ts.trim()) {
+      const challengeMs = Date.parse(data.challenge_ts);
+      if (Number.isNaN(challengeMs) || nowMs - challengeMs > maxTokenAgeMs) {
+        return {
+          ok: false,
+          httpStatus: 403,
+          reason: 'Turnstile token has expired. Please complete a fresh challenge.'
+        };
+      }
     }
 
     const expectedHostnames = (params.expectedHostnames ?? []).map((h) => h.toLowerCase()).filter(Boolean);
@@ -313,13 +331,16 @@ export async function verifyTurnstileToken(params: {
     }
 
     const expectedAction = (params.expectedAction ?? '').trim();
-    if (expectedAction && data.action && data.action.trim() !== expectedAction) {
-      return {
-        ok: false,
-        httpStatus: 403,
-        reason: 'Turnstile token action mismatch.',
-        action: data.action
-      };
+    if (expectedAction) {
+      const actualAction = (data.action ?? '').trim();
+      if (!actualAction || actualAction !== expectedAction) {
+        return {
+          ok: false,
+          httpStatus: 403,
+          reason: 'Turnstile token action mismatch.',
+          action: data.action
+        };
+      }
     }
 
     // Record token in replay cache so it cannot be reused

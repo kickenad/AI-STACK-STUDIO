@@ -4,6 +4,7 @@ import path from 'node:path';
 import type { Pool } from 'pg';
 import { afterAll, describe, expect, it } from 'vitest';
 import { validateCloudRunManifest } from '../scripts/validate-cloud-run-manifest.ts';
+import { OPENAI_MODEL_REGISTRY_LAST_REFRESHED } from '../server/providers/openaiModels.ts';
 import { createApp } from '../server.ts';
 import { setTokenVerifierForTest, type VerifiedUser } from '../server/auth.ts';
 import { reconcilePaddleCutoverWindow, type PaddleWebhookEvent } from '../server/billing.ts';
@@ -374,6 +375,9 @@ describe.skipIf(!hasPostgres)('Phase 5 Forward-Only Rollback Compatibility & Liv
     expect(liveReport.excludedBackgroundWorkers).toBeGreaterThanOrEqual(1);
   });
 
+});
+
+describe('Final Engineering Gate — Manifest Billing Maintenance & Evidence Accuracy', () => {
   it('7. Amendment E & A: Manifest validator preserves BILLING_MAINTENANCE_MODE="true" in preparation, rejects unapproved disable, allows authorized post-cutover, and rejects deprecated/shut-down demo models', () => {
     const prepOk = validateCloudRunManifest({ yamlContent: buildManifestYaml() });
     expect(prepOk.ok).toBe(true);
@@ -418,5 +422,30 @@ describe.skipIf(!hasPostgres)('Phase 5 Forward-Only Rollback Compatibility & Liv
     const repoManifestPath = path.resolve(process.cwd(), 'deploy/cloud-run.service.yaml');
     const repoResult = validateCloudRunManifest({ manifestPath: repoManifestPath });
     expect(repoResult.ok).toBe(true);
+  });
+
+  it('8. Final Gate Suite 10: Evidence documents accurately reflect git state, model refresh date, and pending live proof without fabricated IDs', () => {
+    const partnerDoc = fs.readFileSync(path.resolve(process.cwd(), 'docs/openai-partner-evidence.md'), 'utf-8');
+    const securityDoc = fs.readFileSync(path.resolve(process.cwd(), 'docs/openai-security-model.md'), 'utf-8');
+
+    // Accurate git state & undeployed branch status
+    expect(partnerDoc).toContain('957bdb7');
+    expect(partnerDoc).toContain('fix/openai-p0-cut');
+    expect(partnerDoc).toMatch(/not yet merged or deployed|has NOT been deployed yet/i);
+
+    // Model registry refresh date matches code constant
+    expect(partnerDoc).toContain(OPENAI_MODEL_REGISTRY_LAST_REFRESHED);
+
+    // Live demo and BYOK request IDs must be explicitly pending (never fabricated)
+    expect(partnerDoc).toMatch(/Live Support Demo Request ID:.*PENDING/i);
+    expect(partnerDoc).toMatch(/Live Signed-In BYOK Request ID:.*PENDING/i);
+    expect(partnerDoc).not.toMatch(/Live Support Demo Request ID:.*\b(req|resp)_[A-Za-z0-9_-]{6,}\b/);
+    expect(partnerDoc).not.toMatch(/Live Signed-In BYOK Request ID:.*\b(req|resp)_[A-Za-z0-9_-]{6,}\b/);
+
+    // Security model accurately documents Cloudflare trust boundary, Turnstile expiry/action, bounded demo timeout, and billing maintenance preservation
+    expect(securityDoc).toContain('X-Origin-Verify');
+    expect(securityDoc).toContain('challenge_ts');
+    expect(securityDoc).toContain('DEMO_RESERVATION_TTL_MS');
+    expect(securityDoc).toContain('BILLING_MAINTENANCE_MODE: "true"');
   });
 });
