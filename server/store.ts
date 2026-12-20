@@ -410,6 +410,13 @@ export interface AppStore {
     ttlMs?: number,
     now?: Date
   ): Promise<ReservationResult>;
+  reserveDemoOpenAIUsage(
+    dailyRequestLimit: number,
+    dailyUsdLimit: number,
+    estimatedMaxCostUsd: number,
+    ttlMs?: number,
+    now?: Date
+  ): Promise<ReservationResult>;
   commitPlatformOpenAIReservation(reservationId: string, actualCostUsd: number): Promise<void>;
   releasePlatformOpenAIReservation(reservationId: string): Promise<void>;
 }
@@ -2206,6 +2213,65 @@ export class PostgresStore implements AppStore {
     });
   }
 
+  async reserveDemoOpenAIUsage(
+    dailyRequestLimit: number,
+    dailyUsdLimit: number,
+    estimatedMaxCostUsd: number,
+    ttlMs = 60_000,
+    now = new Date()
+  ): Promise<ReservationResult> {
+    const scopeUid = '__platform_support_demo__';
+    const costToReserve = Math.max(0.0001, Number(estimatedMaxCostUsd.toFixed(8)));
+    return this.runTx(async (client) => {
+      const { dayKey, periodKey, nowIso } = getDateKeys(now);
+      await client.query("SELECT pg_advisory_xact_lock(hashtext($1))", ['platform_demo_budget']);
+
+      await client.query(
+        "UPDATE platform_ai_reservations SET status = 'released' WHERE uid = $1 AND status = 'reserved' AND expires_at <= $2",
+        [scopeUid, nowIso]
+      );
+
+      const res = await client.query<{ daily_count: string; daily_cost: string }>(
+        `SELECT
+          COUNT(*) FILTER (WHERE day_key = $2 AND status IN ('reserved', 'committed'))::text as daily_count,
+          COALESCE(SUM(estimated_cost_usd) FILTER (WHERE day_key = $2 AND status IN ('reserved', 'committed')), 0)::text as daily_cost
+         FROM platform_ai_reservations WHERE uid = $1`,
+        [scopeUid, dayKey]
+      );
+
+      const dailyCount = Number(res.rows[0]?.daily_count ?? 0);
+      const dailyCost = Number(res.rows[0]?.daily_cost ?? 0);
+
+      if (dailyCount + 1 > dailyRequestLimit) {
+        return {
+          ok: false,
+          httpStatus: 429,
+          errorCode: 'DEMO_BUDGET_EXCEEDED',
+          message: `Global daily support demonstration request limit (${dailyRequestLimit}/day UTC) reached. Please retry after 00:00 UTC or connect your own OpenAI BYOK key.`
+        };
+      }
+
+      if (dailyCost + costToReserve > dailyUsdLimit + 1e-9) {
+        return {
+          ok: false,
+          httpStatus: 429,
+          errorCode: 'DEMO_BUDGET_EXCEEDED',
+          message: `Global daily support demonstration USD budget (${dailyUsdLimit.toFixed(2)}/day UTC) reached. Please retry after 00:00 UTC or connect your own OpenAI BYOK key.`
+        };
+      }
+
+      const reservationId = crypto.randomUUID();
+      const expiresAt = new Date(now.getTime() + ttlMs).toISOString();
+      await client.query(
+        `INSERT INTO platform_ai_reservations (id, uid, day_key, period_key, status, estimated_cost_usd, expires_at, created_at)
+         VALUES ($1, $2, $3, $4, 'reserved', $5, $6, $7)`,
+        [reservationId, scopeUid, dayKey, periodKey, costToReserve, expiresAt, nowIso]
+      );
+
+      return { ok: true, reservationId };
+    });
+  }
+
   async commitPlatformOpenAIReservation(reservationId: string, actualCostUsd: number): Promise<void> {
     await this.runQuery(async (pool) => {
       await pool.query(
@@ -3560,6 +3626,66 @@ export class SqliteStore implements AppStore {
            VALUES (?, ?, ?, ?, 'reserved', ?, ?, ?)`
         )
         .run(reservationId, uid, dayKey, periodKey, estimatedCostUsd, expiresAt, nowIso);
+
+      return { ok: true, reservationId };
+    });
+
+    return runTx.immediate();
+  }
+
+  async reserveDemoOpenAIUsage(
+    dailyRequestLimit: number,
+    dailyUsdLimit: number,
+    estimatedMaxCostUsd: number,
+    ttlMs = 60_000,
+    now = new Date()
+  ): Promise<ReservationResult> {
+    const scopeUid = '__platform_support_demo__';
+    const costToReserve = Math.max(0.0001, Number(estimatedMaxCostUsd.toFixed(8)));
+    const runTx = this.db.transaction((): ReservationResult => {
+      const { dayKey, periodKey, nowIso } = getDateKeys(now);
+      this.db
+        .prepare("UPDATE platform_ai_reservations SET status = 'released' WHERE uid = ? AND status = 'reserved' AND expires_at <= ?")
+        .run(scopeUid, nowIso);
+
+      const row = this.db
+        .prepare(
+          `SELECT
+            SUM(CASE WHEN day_key = ? AND status IN ('reserved', 'committed') THEN 1 ELSE 0 END) as daily_count,
+            COALESCE(SUM(CASE WHEN day_key = ? AND status IN ('reserved', 'committed') THEN estimated_cost_usd ELSE 0 END), 0) as daily_cost
+           FROM platform_ai_reservations WHERE uid = ?`
+        )
+        .get(dayKey, dayKey, scopeUid) as { daily_count: number | null; daily_cost: number | null };
+
+      const dailyCount = Number(row?.daily_count ?? 0);
+      const dailyCost = Number(row?.daily_cost ?? 0);
+
+      if (dailyCount + 1 > dailyRequestLimit) {
+        return {
+          ok: false,
+          httpStatus: 429,
+          errorCode: 'DEMO_BUDGET_EXCEEDED',
+          message: `Global daily support demonstration request limit (${dailyRequestLimit}/day UTC) reached. Please retry after 00:00 UTC or connect your own OpenAI BYOK key.`
+        };
+      }
+
+      if (dailyCost + costToReserve > dailyUsdLimit + 1e-9) {
+        return {
+          ok: false,
+          httpStatus: 429,
+          errorCode: 'DEMO_BUDGET_EXCEEDED',
+          message: `Global daily support demonstration USD budget (${dailyUsdLimit.toFixed(2)}/day UTC) reached. Please retry after 00:00 UTC or connect your own OpenAI BYOK key.`
+        };
+      }
+
+      const reservationId = crypto.randomUUID();
+      const expiresAt = new Date(now.getTime() + ttlMs).toISOString();
+      this.db
+        .prepare(
+          `INSERT INTO platform_ai_reservations (id, uid, day_key, period_key, status, estimated_cost_usd, expires_at, created_at)
+           VALUES (?, ?, ?, ?, 'reserved', ?, ?, ?)`
+        )
+        .run(reservationId, scopeUid, dayKey, periodKey, costToReserve, expiresAt, nowIso);
 
       return { ok: true, reservationId };
     });

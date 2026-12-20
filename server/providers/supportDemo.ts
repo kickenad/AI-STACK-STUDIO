@@ -1,6 +1,6 @@
 import crypto from 'node:crypto';
 import type { AIProviderGateway } from './gateway.ts';
-import { DEFAULT_OPENAI_FALLBACK_MODEL, DEFAULT_OPENAI_MODEL } from './openaiModels.ts';
+import { getDemoModelConfig } from './openaiModels.ts';
 import { redactSecrets } from './redaction.ts';
 import { ProviderError, type CredentialMode } from './types.ts';
 
@@ -101,9 +101,9 @@ export interface SupportDemoRequest {
   userId: string;
   projectId: string;
   credentialMode: CredentialMode;
-  model?: string;
-  fallbackEnabled?: boolean;
-  fallbackModel?: string;
+  maxOutputTokens?: number;
+  dailyRequestLimit?: number;
+  dailyUsdLimit?: number;
   billingEnv: 'sandbox' | 'production';
   requestId?: string;
 }
@@ -188,23 +188,31 @@ export async function runCustomerSupportDemo(
       : ''
   ].join('\n');
 
+  // P0-1 + Amendment A: Always pin models from server env config — never accept caller model overrides.
+  const pinnedModels = getDemoModelConfig();
+  const maxOutputTokens = Math.min(1024, Math.max(32, input.maxOutputTokens ?? 320));
+
   const result = await gateway.generate({
     tenantId: input.tenantId,
     userId: input.userId,
     projectId: input.projectId,
     provider: 'openai',
     credentialMode: input.credentialMode,
-    model: input.model || DEFAULT_OPENAI_MODEL,
-    fallbackEnabled: input.fallbackEnabled ?? true,
-    fallbackModel: input.fallbackModel || DEFAULT_OPENAI_FALLBACK_MODEL,
+    model: pinnedModels.primaryModel,
+    fallbackEnabled: pinnedModels.fallbackEnabled,
+    fallbackModel: pinnedModels.fallbackModel,
     systemPrompt,
     prompt: userPayload,
-    maxOutputTokens: 320,
+    maxOutputTokens,
     temperature: 0.2,
     billingEnv: input.billingEnv,
     requestId,
-    // For unauthenticated public visitor demo, skip user-plan DB reservation (protected by IP rate limiter + maxOutputTokens)
-    skipPlatformQuota: input.userId === 'public-demo-visitor'
+    // Amendment B: Always enforce atomic global UTC daily demo budget (no bypass for public or signed-in visitors)
+    budgetScope: 'public_demo',
+    demoLimits: {
+      dailyRequestLimit: input.dailyRequestLimit ?? 200,
+      dailyUsdLimit: input.dailyUsdLimit ?? 1.0
+    }
   });
 
   return {

@@ -1,7 +1,7 @@
 import crypto from 'node:crypto';
 import type { Express, NextFunction, Request, Response } from 'express';
 import { PLAN_MATRIX } from '../../src/shared/plans.ts';
-import { requireAuth, type AuthenticatedRequest } from '../auth.ts';
+import { requireAuth, verifyBearerToken, type AuthenticatedRequest, type VerifiedUser } from '../auth.ts';
 import { getEffectiveEntitlements, SlidingWindowLimiter } from '../quota.ts';
 import type { AppStore } from '../store.ts';
 import {
@@ -15,9 +15,19 @@ import type { AIProviderGateway } from './gateway.ts';
 import {
   DEFAULT_OPENAI_FALLBACK_MODEL,
   DEFAULT_OPENAI_MODEL,
+  evaluateModelLifecycle,
+  getDemoModelConfig,
   getOpenAIModel,
+  OPENAI_MODEL_REGISTRY_LAST_REFRESHED,
   validateFallbackCompatibility
 } from './openaiModels.ts';
+import {
+  extractVerifiedClientIp,
+  getDemoSecurityConfig,
+  TurnstileReplayCache,
+  verifyTurnstileToken,
+  type TurnstileVerifier
+} from './demoSecurity.ts';
 import { redactSecrets } from './redaction.ts';
 import { runCustomerSupportDemo } from './supportDemo.ts';
 import {
@@ -34,6 +44,8 @@ export interface MountOpenAIRoutesOptions {
   billingEnv: 'sandbox' | 'production';
   burstLimiter: SlidingWindowLimiter;
   isBillingMaintenanceMode: () => boolean;
+  turnstileVerifier?: TurnstileVerifier;
+  turnstileReplayCache?: TurnstileReplayCache;
 }
 
 function asyncProviderRoute(
@@ -106,8 +118,19 @@ function resolveTenantId(req: AuthenticatedRequest): string {
 }
 
 export function mountOpenAIRoutes(options: MountOpenAIRoutesOptions): void {
-  const { app, store, gateway, credentialDeps, billingEnv, burstLimiter, isBillingMaintenanceMode } = options;
-  const demoLimiter = new SlidingWindowLimiter();
+  const {
+    app,
+    store,
+    gateway,
+    credentialDeps,
+    billingEnv,
+    burstLimiter,
+    isBillingMaintenanceMode,
+    turnstileVerifier,
+    turnstileReplayCache = new TurnstileReplayCache()
+  } = options;
+  // Bounded per-instance limiter (Amendment C: global daily limits are enforced atomically in DB)
+  const demoLimiter = new SlidingWindowLimiter({ windowMs: 60_000, maxKeys: 10_000 });
 
   const enforceUserRateLimit = async (req: AuthenticatedRequest, res: Response, bucket: string) => {
     const ent = await getEffectiveEntitlements(store, req.user!.uid, billingEnv);
@@ -143,6 +166,7 @@ export function mountOpenAIRoutes(options: MountOpenAIRoutesOptions): void {
         provider: 'openai',
         defaultModel: DEFAULT_OPENAI_MODEL,
         defaultFallbackModel: DEFAULT_OPENAI_FALLBACK_MODEL,
+        modelRegistryLastRefreshed: OPENAI_MODEL_REGISTRY_LAST_REFRESHED,
         platformManagedAvailable: platformConfigured,
         models: credentialDeps.openaiAdapter.listModels()
       });
@@ -487,6 +511,11 @@ export function mountOpenAIRoutes(options: MountOpenAIRoutesOptions): void {
       const maxOutputTokens = Math.min(4096, Math.max(16, Number(req.body?.maxOutputTokens ?? 512)));
       const temperature = Math.min(2, Math.max(0, Number(req.body?.temperature ?? 0.2)));
 
+      const allowDeprecatedException =
+        Boolean(req.body?.allowDeprecatedException) ||
+        (billingEnv !== 'production' && req.body?.strictLifecycle !== true);
+      const apiStyle = req.body?.apiStyle === 'chat_completions' ? 'chat_completions' : 'responses';
+
       const primaryMeta = getOpenAIModel(primaryModel);
       if (!primaryMeta || !primaryMeta.supportsTextGeneration) {
         res.status(400).json({
@@ -496,12 +525,33 @@ export function mountOpenAIRoutes(options: MountOpenAIRoutesOptions): void {
         return;
       }
 
+      const primaryLifecycle = evaluateModelLifecycle(primaryModel, {
+        allowDeprecatedException,
+        requiredEndpoint: apiStyle
+      });
+      if (!primaryLifecycle.ok) {
+        res.status(400).json({
+          error: primaryLifecycle.errorCode ?? 'MODEL_INCOMPATIBLE',
+          message: primaryLifecycle.reason ?? `Primary model "${primaryModel}" failed lifecycle verification.`,
+          recommendedReplacement: primaryLifecycle.recommendedReplacement
+        });
+        return;
+      }
+
       if (fallbackEnabled) {
-        const compat = validateFallbackCompatibility(primaryModel, fallbackModel);
+        const compat = validateFallbackCompatibility(primaryModel, fallbackModel, {
+          allowDeprecatedException,
+          requiredEndpoint: apiStyle
+        });
         if (!compat.compatible) {
+          const fbLifecycle = evaluateModelLifecycle(fallbackModel, {
+            allowDeprecatedException,
+            requiredEndpoint: apiStyle
+          });
           res.status(400).json({
-            error: 'MODEL_INCOMPATIBLE',
-            message: compat.reason ?? 'Fallback model is incompatible.'
+            error: fbLifecycle.errorCode ?? 'MODEL_INCOMPATIBLE',
+            message: compat.reason ?? 'Fallback model is incompatible.',
+            ...(fbLifecycle.recommendedReplacement ? { recommendedReplacement: fbLifecycle.recommendedReplacement } : {})
           });
           return;
         }
@@ -562,49 +612,146 @@ export function mountOpenAIRoutes(options: MountOpenAIRoutesOptions): void {
     })
   );
 
-  // 10. POST /api/demo/support — OpenAI-Powered Customer Support Demonstration
+  // 10a. GET /api/demo/config — Public non-secret demonstration configuration
+  app.get('/api/demo/config', (_req, res) => {
+    const demoConfig = getDemoSecurityConfig();
+    const pinnedModels = getDemoModelConfig();
+    res.json({
+      demoEnabled: demoConfig.demoEnabled,
+      turnstileSiteKey: demoConfig.turnstileSiteKey || null,
+      turnstileRequiredForVisitors: true,
+      turnstileAction: demoConfig.turnstileExpectedAction,
+      primaryModel: pinnedModels.primaryModel,
+      fallbackModel: pinnedModels.fallbackModel,
+      fallbackEnabled: pinnedModels.fallbackEnabled,
+      dailyRequestLimit: demoConfig.dailyRequestLimit,
+      dailyUsdLimit: demoConfig.dailyUsdLimit,
+      maxOutputTokens: demoConfig.maxOutputTokens,
+      modelRegistryLastRefreshed: OPENAI_MODEL_REGISTRY_LAST_REFRESHED
+    });
+  });
+
+  // 10b. POST /api/demo/support — Hardened OpenAI Customer Support Demonstration
+  // Decoupled from BILLING_MAINTENANCE_MODE (Amendment E); guarded by OPENAI_DEMO_ENABLED,
+  // verified client IP (Amendment C), Turnstile or Firebase auth, per-instance limiter,
+  // server-pinned active models (Amendment A), and atomic UTC daily DB budget (Amendment B).
   app.post(
     '/api/demo/support',
     asyncProviderRoute(async (req, res) => {
-      const ipKey = req.ip || 'unknown';
-      const limitCheck = demoLimiter.check(`support-demo:${ipKey}`, 10);
-      if (!limitCheck.allowed) {
-        res.setHeader('Retry-After', String(limitCheck.retryAfterSeconds));
+      const demoConfig = getDemoSecurityConfig();
+
+      if (!demoConfig.demoEnabled) {
+        res.setHeader('Retry-After', '60');
+        res.status(503).json({
+          error: 'DEMO_DISABLED',
+          message: 'The public OpenAI support demonstration is currently disabled.'
+        });
+        return;
+      }
+
+      // Amendment C: Verified client IP (never blindly trusting X-Forwarded-For or unverified CF-Connecting-IP)
+      const clientIpRes = extractVerifiedClientIp(req, demoConfig);
+      if (!clientIpRes.ok || !clientIpRes.ip) {
+        res.status(403).json({
+          error: 'UNVERIFIED_CLIENT_IP',
+          message: clientIpRes.reason ?? 'Unable to verify client IP address.'
+        });
+        return;
+      }
+      const clientIp = clientIpRes.ip;
+
+      // Optional Firebase authentication: signed-in users bypass Turnstile, but STILL face rate limits + global demo budget
+      let authenticatedUser: VerifiedUser | null = null;
+      const authHeader = req.headers.authorization;
+      if (typeof authHeader === 'string' && authHeader.startsWith('Bearer ')) {
+        const bearerToken = authHeader.slice(7).trim();
+        if (bearerToken) {
+          try {
+            authenticatedUser = await verifyBearerToken(bearerToken);
+          } catch {
+            res.status(401).json({
+              error: 'UNAUTHORIZED',
+              message: 'Invalid or expired authentication token.'
+            });
+            return;
+          }
+        }
+      }
+
+      // Per-instance IP (and user) burst limiter applies to ALL demo callers (Amendment C)
+      const ipLimitCheck = demoLimiter.check(`support-demo:ip:${clientIp}`, demoConfig.perIpPerMinuteLimit);
+      if (!ipLimitCheck.allowed) {
+        res.setHeader('Retry-After', String(ipLimitCheck.retryAfterSeconds));
         res.status(429).json({
           error: 'RATE_LIMITED',
           message: 'Support demonstration rate limit reached. Please retry in a moment.',
-          retryAfterSeconds: limitCheck.retryAfterSeconds
+          retryAfterSeconds: ipLimitCheck.retryAfterSeconds
         });
         return;
       }
 
-      if (isBillingMaintenanceMode()) {
-        res.setHeader('Retry-After', '60');
-        res.status(503).json({
-          error: 'BILLING_MAINTENANCE',
-          message: 'The platform-funded support demonstration is temporarily paused for maintenance.'
-        });
-        return;
+      if (authenticatedUser) {
+        const userLimitCheck = demoLimiter.check(
+          `support-demo:uid:${authenticatedUser.uid}`,
+          demoConfig.perIpPerMinuteLimit
+        );
+        if (!userLimitCheck.allowed) {
+          res.setHeader('Retry-After', String(userLimitCheck.retryAfterSeconds));
+          res.status(429).json({
+            error: 'RATE_LIMITED',
+            message: 'Support demonstration user rate limit reached. Please retry in a moment.',
+            retryAfterSeconds: userLimitCheck.retryAfterSeconds
+          });
+          return;
+        }
+      } else {
+        // Unauthenticated visitor: require verified Cloudflare Turnstile token (fail-closed)
+        const headerToken = req.headers['cf-turnstile-response'];
+        const rawTurnstileToken =
+          typeof req.body?.turnstileToken === 'string'
+            ? req.body.turnstileToken
+            : typeof headerToken === 'string'
+              ? headerToken
+              : '';
+
+        const verification = turnstileVerifier
+          ? await turnstileVerifier({
+              token: rawTurnstileToken,
+              remoteIp: clientIp,
+              expectedHostnames: demoConfig.turnstileExpectedHostnames,
+              expectedAction: demoConfig.turnstileExpectedAction
+            })
+          : await verifyTurnstileToken({
+              token: rawTurnstileToken,
+              remoteIp: clientIp,
+              secretKey: demoConfig.turnstileSecretKey,
+              expectedHostnames: demoConfig.turnstileExpectedHostnames,
+              expectedAction: demoConfig.turnstileExpectedAction,
+              timeoutMs: demoConfig.turnstileTimeoutMs,
+              replayCache: turnstileReplayCache
+            });
+
+        if (!verification.ok) {
+          res.status(verification.httpStatus ?? 403).json({
+            error: 'TURNSTILE_FAILED',
+            message: verification.reason ?? 'Turnstile human verification failed.'
+          });
+          return;
+        }
       }
 
+      // P0-1: Caller-supplied model / fallbackModel / fallbackEnabled are strictly ignored.
       const question = typeof req.body?.question === 'string' ? req.body.question : '';
-      const model = typeof req.body?.model === 'string' && req.body.model.trim()
-        ? req.body.model.trim()
-        : DEFAULT_OPENAI_MODEL;
-      const fallbackModel = typeof req.body?.fallbackModel === 'string' && req.body.fallbackModel.trim()
-        ? req.body.fallbackModel.trim()
-        : DEFAULT_OPENAI_FALLBACK_MODEL;
-      const fallbackEnabled = req.body?.fallbackEnabled !== false;
 
       const response = await runCustomerSupportDemo(gateway, {
         question,
         tenantId: 'platform-demo',
-        userId: 'public-demo-visitor',
+        userId: authenticatedUser ? authenticatedUser.uid : 'public-demo-visitor',
         projectId: 'support-demo',
         credentialMode: 'PLATFORM_MANAGED',
-        model,
-        fallbackEnabled,
-        fallbackModel,
+        maxOutputTokens: demoConfig.maxOutputTokens,
+        dailyRequestLimit: demoConfig.dailyRequestLimit,
+        dailyUsdLimit: demoConfig.dailyUsdLimit,
         billingEnv
       });
 

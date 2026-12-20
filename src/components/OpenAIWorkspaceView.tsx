@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Activity,
   AlertTriangle,
@@ -144,9 +144,25 @@ interface ProjectProvidersResponse {
   };
 }
 
+export type ValidationStatus = 'connected' | 'invalid' | 'revoked' | 'expired' | 'unconfigured' | 'inconclusive';
+
+interface DemoConfigResponse {
+  demoEnabled: boolean;
+  turnstileSiteKey: string | null;
+  turnstileRequiredForVisitors: boolean;
+  turnstileAction: string;
+  primaryModel: string;
+  fallbackModel: string;
+  fallbackEnabled: boolean;
+  dailyRequestLimit: number;
+  dailyUsdLimit: number;
+  maxOutputTokens: number;
+  modelRegistryLastRefreshed: string;
+}
+
 interface ValidationResultView {
   valid: boolean;
-  status: string;
+  status: ValidationStatus;
   checkedAt: string;
   latencyMs: number;
   requestId: string;
@@ -192,80 +208,66 @@ interface SupportDemoResult {
 
 const REFERENCE_OPENAI_MODELS: ModelMeta[] = [
   {
-    id: 'gpt-4.1-mini',
-    displayName: 'GPT-4.1 mini',
-    family: 'gpt-4.1',
-    availability: 'generally_available',
+    id: 'gpt-6-luna',
+    displayName: 'GPT-6 Luna',
+    family: 'gpt-6',
+    availability: 'ga',
     supportsTextGeneration: true,
     supportsResponsesApi: true,
-    contextWindow: 1_047_576,
-    maxOutputTokens: 32_768,
-    inputCostPer1MUsd: 0.4,
-    outputCostPer1MUsd: 1.6,
-    recommendedFor: ['production', 'customer-support', 'balanced-cost'],
-    compatibleFallbacks: ['gpt-4o-mini', 'gpt-4.1-nano']
-  },
-  {
-    id: 'gpt-4.1',
-    displayName: 'GPT-4.1',
-    family: 'gpt-4.1',
-    availability: 'generally_available',
-    supportsTextGeneration: true,
-    supportsResponsesApi: true,
-    contextWindow: 1_047_576,
-    maxOutputTokens: 32_768,
-    inputCostPer1MUsd: 2.0,
-    outputCostPer1MUsd: 8.0,
-    recommendedFor: ['complex-reasoning', 'coding', 'architecture'],
-    compatibleFallbacks: ['gpt-4.1-mini', 'gpt-4o']
-  },
-  {
-    id: 'gpt-4.1-nano',
-    displayName: 'GPT-4.1 nano',
-    family: 'gpt-4.1',
-    availability: 'generally_available',
-    supportsTextGeneration: true,
-    supportsResponsesApi: true,
-    contextWindow: 1_047_576,
-    maxOutputTokens: 32_768,
+    contextWindow: 1_050_000,
+    maxOutputTokens: 128_000,
     inputCostPer1MUsd: 0.1,
-    outputCostPer1MUsd: 0.4,
-    recommendedFor: ['high-throughput', 'classification', 'low-latency'],
-    compatibleFallbacks: ['gpt-4o-mini', 'gpt-4.1-mini']
+    outputCostPer1MUsd: 0.5,
+    recommendedFor: ['production', 'customer-support', 'high-volume'],
+    compatibleFallbacks: ['gpt-6.1-terra', 'gpt-6.2-sol']
   },
   {
-    id: 'gpt-4o-mini',
-    displayName: 'GPT-4o mini',
-    family: 'gpt-4o',
-    availability: 'generally_available',
+    id: 'gpt-6.1-terra',
+    displayName: 'GPT-6.1 Terra',
+    family: 'gpt-6',
+    availability: 'ga',
     supportsTextGeneration: true,
     supportsResponsesApi: true,
-    contextWindow: 128_000,
-    maxOutputTokens: 16_384,
-    inputCostPer1MUsd: 0.15,
-    outputCostPer1MUsd: 0.6,
-    recommendedFor: ['fallback', 'cost-sensitive', 'general-chat'],
-    compatibleFallbacks: ['gpt-4.1-mini', 'gpt-4.1-nano']
+    contextWindow: 1_050_000,
+    maxOutputTokens: 128_000,
+    inputCostPer1MUsd: 1.0,
+    outputCostPer1MUsd: 5.0,
+    recommendedFor: ['customer-support', 'fallback', 'general-chat'],
+    compatibleFallbacks: ['gpt-6-luna', 'gpt-6.2-sol']
   },
   {
-    id: 'gpt-4o',
-    displayName: 'GPT-4o',
-    family: 'gpt-4o',
-    availability: 'generally_available',
+    id: 'gpt-6.2-sol',
+    displayName: 'GPT-6.2 Sol',
+    family: 'gpt-6',
+    availability: 'ga',
     supportsTextGeneration: true,
     supportsResponsesApi: true,
-    contextWindow: 128_000,
-    maxOutputTokens: 16_384,
-    inputCostPer1MUsd: 2.5,
+    contextWindow: 1_050_000,
+    maxOutputTokens: 128_000,
+    inputCostPer1MUsd: 2.0,
     outputCostPer1MUsd: 10.0,
-    recommendedFor: ['multimodal', 'general-purpose'],
-    compatibleFallbacks: ['gpt-4.1', 'gpt-4o-mini']
+    recommendedFor: ['coding', 'agents', 'enterprise-support'],
+    compatibleFallbacks: ['gpt-6.1-terra', 'gpt-6-luna']
+  },
+  {
+    id: 'gpt-6.3-astra',
+    displayName: 'GPT-6.3 Astra',
+    family: 'gpt-6',
+    availability: 'ga',
+    supportsTextGeneration: true,
+    supportsResponsesApi: true,
+    contextWindow: 1_050_000,
+    maxOutputTokens: 128_000,
+    inputCostPer1MUsd: 8.0,
+    outputCostPer1MUsd: 40.0,
+    recommendedFor: ['complex-reasoning', 'coding'],
+    compatibleFallbacks: ['gpt-6.2-sol', 'gpt-6.1-terra']
   },
   {
     id: 'o4-mini',
     displayName: 'o4-mini',
     family: 'o-series',
-    availability: 'generally_available',
+    availability: 'ga',
     supportsTextGeneration: true,
     supportsResponsesApi: true,
     contextWindow: 200_000,
@@ -273,7 +275,7 @@ const REFERENCE_OPENAI_MODELS: ModelMeta[] = [
     inputCostPer1MUsd: 1.1,
     outputCostPer1MUsd: 4.4,
     recommendedFor: ['reasoning', 'math', 'code-analysis'],
-    compatibleFallbacks: ['gpt-4.1', 'gpt-4.1-mini']
+    compatibleFallbacks: ['gpt-6.2-sol', 'gpt-6.1-terra']
   }
 ];
 
@@ -334,9 +336,9 @@ export function OpenAIWorkspaceView({
 
   // Screen 4 & 7: Model & Primary/Fallback configuration
   const [configName, setConfigName] = useState('Production OpenAI Stack');
-  const [primaryModel, setPrimaryModel] = useState('gpt-4.1-mini');
+  const [primaryModel, setPrimaryModel] = useState('gpt-6-luna');
   const [fallbackEnabled, setFallbackEnabled] = useState(true);
-  const [fallbackModel, setFallbackModel] = useState('gpt-4o-mini');
+  const [fallbackModel, setFallbackModel] = useState('gpt-6.1-terra');
   const [maxOutputTokens, setMaxOutputTokens] = useState(512);
   const [temperature, setTemperature] = useState(0.2);
   const [savingConfig, setSavingConfig] = useState(false);
@@ -362,6 +364,88 @@ export function OpenAIWorkspaceView({
   const [runningDemo, setRunningDemo] = useState(false);
   const [demoResult, setDemoResult] = useState<SupportDemoResult | null>(null);
   const [demoError, setDemoError] = useState<string | null>(null);
+  const [demoConfig, setDemoConfig] = useState<DemoConfigResponse | null>(null);
+  const [turnstileToken, setTurnstileToken] = useState<string>('');
+  const turnstileContainerRef = useRef<HTMLDivElement | null>(null);
+  const turnstileWidgetIdRef = useRef<string | null>(null);
+
+  useEffect(() => {
+    let cancelled = false;
+    apiRequest<DemoConfigResponse>('/api/demo/config', { requireAuth: false })
+      .then((cfg) => {
+        if (!cancelled) setDemoConfig(cfg);
+      })
+      .catch(() => undefined);
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  const effectiveTurnstileSiteKey =
+    demoConfig?.turnstileSiteKey || (import.meta.env.VITE_TURNSTILE_SITE_KEY as string | undefined) || '';
+
+  useEffect(() => {
+    if (currentScreen !== 'demo' || isSignedIn || !effectiveTurnstileSiteKey) return;
+    let cancelled = false;
+
+    const renderWidget = () => {
+      if (cancelled || !turnstileContainerRef.current) return;
+      const ts = (window as unknown as {
+        turnstile?: {
+          render: (el: HTMLElement, opts: Record<string, unknown>) => string;
+          remove: (id: string) => void;
+          reset: (id: string) => void;
+        };
+      }).turnstile;
+      if (!ts) return;
+      if (turnstileWidgetIdRef.current) {
+        try {
+          ts.remove(turnstileWidgetIdRef.current);
+        } catch {
+          // ignore
+        }
+        turnstileWidgetIdRef.current = null;
+      }
+      turnstileWidgetIdRef.current = ts.render(turnstileContainerRef.current, {
+        sitekey: effectiveTurnstileSiteKey,
+        action: demoConfig?.turnstileAction || 'support_demo',
+        callback: (token: string) => setTurnstileToken(token),
+        'expired-callback': () => setTurnstileToken(''),
+        'error-callback': () => setTurnstileToken('')
+      });
+    };
+
+    if ((window as unknown as { turnstile?: unknown }).turnstile) {
+      renderWidget();
+    } else {
+      const existingScript = document.querySelector<HTMLScriptElement>(
+        'script[src*="challenges.cloudflare.com/turnstile"]'
+      );
+      if (existingScript) {
+        existingScript.addEventListener('load', renderWidget, { once: true });
+      } else {
+        const script = document.createElement('script');
+        script.src = 'https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit';
+        script.async = true;
+        script.defer = true;
+        script.addEventListener('load', renderWidget, { once: true });
+        document.head.appendChild(script);
+      }
+    }
+
+    return () => {
+      cancelled = true;
+      const ts = (window as unknown as { turnstile?: { remove: (id: string) => void } }).turnstile;
+      if (ts && turnstileWidgetIdRef.current) {
+        try {
+          ts.remove(turnstileWidgetIdRef.current);
+        } catch {
+          // ignore
+        }
+        turnstileWidgetIdRef.current = null;
+      }
+    };
+  }, [currentScreen, isSignedIn, effectiveTurnstileSiteKey, demoConfig?.turnstileAction]);
 
   const loadWorkspace = useCallback(async () => {
     if (!isSignedIn) return;
@@ -607,15 +691,25 @@ export function OpenAIWorkspaceView({
     try {
       const res = await apiRequest<SupportDemoResult>('/api/demo/support', {
         method: 'POST',
-        requireAuth: false,
+        requireAuth: isSignedIn,
         body: JSON.stringify({
           question: demoQuestion,
-          model: 'gpt-4.1-mini',
-          fallbackEnabled: true,
-          fallbackModel: 'gpt-4o-mini'
+          ...(!isSignedIn && turnstileToken ? { turnstileToken } : {})
         })
       });
       setDemoResult(res);
+      // Turnstile tokens are single-use; reset widget after submission
+      if (!isSignedIn) {
+        setTurnstileToken('');
+        const ts = (window as unknown as { turnstile?: { reset: (id: string) => void } }).turnstile;
+        if (ts && turnstileWidgetIdRef.current) {
+          try {
+            ts.reset(turnstileWidgetIdRef.current);
+          } catch {
+            // ignore
+          }
+        }
+      }
     } catch (err) {
       setDemoError(err instanceof Error ? err.message : 'Support demonstration request failed.');
     } finally {
@@ -1216,17 +1310,27 @@ export function OpenAIWorkspaceView({
               className={`rounded-xl p-4 border text-xs space-y-1.5 ${
                 lastValidation.valid
                   ? 'bg-emerald-50 dark:bg-emerald-950/30 border-emerald-200 dark:border-emerald-800/60 text-emerald-900 dark:text-emerald-200'
-                  : 'bg-rose-50 dark:bg-rose-950/30 border-rose-200 dark:border-rose-800/60 text-rose-900 dark:text-rose-200'
+                  : lastValidation.status === 'inconclusive'
+                    ? 'bg-amber-50 dark:bg-amber-950/30 border-amber-200 dark:border-amber-800/60 text-amber-900 dark:text-amber-200'
+                    : 'bg-rose-50 dark:bg-rose-950/30 border-rose-200 dark:border-rose-800/60 text-rose-900 dark:text-rose-200'
               }`}
             >
               <div className="flex items-center gap-1.5 font-bold">
                 {lastValidation.valid ? (
                   <CheckCircle2 className="w-4 h-4" />
+                ) : lastValidation.status === 'inconclusive' ? (
+                  <AlertTriangle className="w-4 h-4" />
                 ) : (
                   <XCircle className="w-4 h-4" />
                 )}
                 <span>Status: {lastValidation.status.toUpperCase()}</span>
               </div>
+              {lastValidation.status === 'inconclusive' && (
+                <div className="text-xs leading-relaxed">
+                  Validation was inconclusive due to a transient provider error, timeout, or permission
+                  restriction. Your stored connection status was preserved — please retry in a moment.
+                </div>
+              )}
               <div className="font-mono text-[11px]">Checked At: {lastValidation.checkedAt}</div>
               <div className="font-mono text-[11px]">Latency: {lastValidation.latencyMs}ms</div>
               <div className="font-mono text-[11px]">Request ID: {lastValidation.requestId}</div>
@@ -1719,6 +1823,24 @@ export function OpenAIWorkspaceView({
                 required
               />
             </div>
+
+            {!isSignedIn && (
+              <div className="space-y-2">
+                {effectiveTurnstileSiteKey ? (
+                  <div ref={turnstileContainerRef} className="min-h-[65px]" />
+                ) : (
+                  <div className="p-2.5 rounded-lg bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-800/50 text-[11px] text-amber-800 dark:text-amber-200">
+                    Human verification (Cloudflare Turnstile) is required for signed-out visitors. Sign in with Google to run the support demo now.
+                  </div>
+                )}
+              </div>
+            )}
+
+            {demoConfig && (
+              <div className="text-[11px] font-mono text-slate-500 dark:text-slate-400">
+                Server-pinned model: {demoConfig.primaryModel} · Max output: {demoConfig.maxOutputTokens} tokens · Global UTC daily cap: {demoConfig.dailyRequestLimit} reqs / ${demoConfig.dailyUsdLimit.toFixed(2)}
+              </div>
+            )}
 
             <button
               type="submit"

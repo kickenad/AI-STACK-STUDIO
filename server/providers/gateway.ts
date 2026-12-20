@@ -5,7 +5,7 @@ import {
   DEFAULT_OPENAI_MODEL,
   estimateOpenAICostUsd,
   validateFallbackCompatibility
-} from './openaiModels.ts';
+, estimateMaxOpenAICostUsd } from './openaiModels.ts';
 import { redactSecrets, safeLog } from './redaction.ts';
 import {
   ProviderError,
@@ -109,7 +109,8 @@ export interface GatewayGenerateInput {
    * Even if a caller attempts to request switching, BYOK never falls back to PLATFORM_MANAGED.
    */
   allowFundingSourceSwitch?: false;
-  skipPlatformQuota?: boolean;
+  budgetScope?: 'user_plan' | 'public_demo';
+  demoLimits?: { dailyRequestLimit: number; dailyUsdLimit: number };
 }
 
 export interface GatewayGenerateOutput extends GenerationResponse {
@@ -284,35 +285,91 @@ export class AIProviderGateway {
 
     // Separate commercial accounting: reserve platform quota ONLY for PLATFORM_MANAGED.
     // CUSTOMER_BYOK never consumes platform-funded quota!
+    // Amendment B: Public demo traffic uses its own atomic global UTC daily budget (never bypassed, fails closed).
     let reservationId: string | undefined;
-    if (input.credentialMode === 'PLATFORM_MANAGED' && !input.skipPlatformQuota) {
-      const estimatedCost = estimateOpenAICostUsd(primaryModel, 400, input.maxOutputTokens ?? 512);
-      const reservation = await this.store.reservePlatformOpenAIUsage(
-        input.userId,
-        input.billingEnv,
-        Math.max(0.0005, estimatedCost)
-      );
-      if (!reservation.ok) {
-        await this.recordUsageEvent({
-          input,
-          model: primaryModel,
-          status: 'rejected',
-          errorCode: reservation.errorCode ?? 'QUOTA_EXCEEDED',
-          requestId,
-          fallbackUsed: false,
-          latencyMs: 0
-        });
-        throw new ProviderError({
-          code: reservation.errorCode === 'CONCURRENCY_LIMIT_REACHED' ? 'RATE_LIMITED' : 'QUOTA_EXCEEDED',
-          message: reservation.message ?? 'Platform-funded OpenAI quota exhausted.',
-          httpStatus: reservation.httpStatus ?? 402,
-          retryable: reservation.errorCode === 'CONCURRENCY_LIMIT_REACHED',
-          retryAfterSeconds: reservation.retryAfterSeconds,
-          provider,
-          requestId
-        });
+    let reservedEstimatedCostUsd = 0;
+    if (input.credentialMode === 'PLATFORM_MANAGED') {
+      if (input.budgetScope === 'public_demo') {
+        const dailyRequestLimit = input.demoLimits?.dailyRequestLimit ?? 200;
+        const dailyUsdLimit = input.demoLimits?.dailyUsdLimit ?? 1.0;
+        const estInputTokens = Math.max(
+          400,
+          Math.ceil(((input.systemPrompt?.length ?? 0) + (input.prompt?.length ?? 0)) / 3)
+        );
+        const maxOut = input.maxOutputTokens ?? 320;
+        const primaryMaxCost = estimateMaxOpenAICostUsd(primaryModel, estInputTokens, maxOut);
+        const fallbackMaxCost = fallbackEnabled ? estimateMaxOpenAICostUsd(fallbackModel, estInputTokens, maxOut) : 0;
+        reservedEstimatedCostUsd = Math.max(primaryMaxCost, fallbackMaxCost);
+
+        let reservation;
+        try {
+          reservation = await this.store.reserveDemoOpenAIUsage(
+            dailyRequestLimit,
+            dailyUsdLimit,
+            reservedEstimatedCostUsd
+          );
+        } catch {
+          // Amendment B #7: Fail closed if budget state cannot be verified
+          throw new ProviderError({
+            code: 'PROVIDER_UNAVAILABLE',
+            message: 'Unable to verify global demonstration budget state. Failing closed.',
+            httpStatus: 503,
+            retryable: true,
+            provider,
+            requestId
+          });
+        }
+
+        if (!reservation.ok) {
+          await this.recordUsageEvent({
+            input,
+            model: primaryModel,
+            status: 'rejected',
+            errorCode: reservation.errorCode ?? 'DEMO_BUDGET_EXCEEDED',
+            requestId,
+            fallbackUsed: false,
+            latencyMs: 0
+          });
+          throw new ProviderError({
+            code: 'DEMO_BUDGET_EXCEEDED',
+            message: reservation.message ?? 'Global daily demonstration budget exhausted.',
+            httpStatus: reservation.httpStatus ?? 429,
+            retryable: false,
+            provider,
+            requestId
+          });
+        }
+        reservationId = reservation.reservationId;
+      } else {
+        const estimatedCost = estimateOpenAICostUsd(primaryModel, 400, input.maxOutputTokens ?? 512);
+        reservedEstimatedCostUsd = Math.max(0.0005, estimatedCost);
+        const reservation = await this.store.reservePlatformOpenAIUsage(
+          input.userId,
+          input.billingEnv,
+          reservedEstimatedCostUsd
+        );
+        if (!reservation.ok) {
+          await this.recordUsageEvent({
+            input,
+            model: primaryModel,
+            status: 'rejected',
+            errorCode: reservation.errorCode ?? 'QUOTA_EXCEEDED',
+            requestId,
+            fallbackUsed: false,
+            latencyMs: 0
+          });
+          throw new ProviderError({
+            code: reservation.errorCode === 'CONCURRENCY_LIMIT_REACHED' ? 'RATE_LIMITED' : 'QUOTA_EXCEEDED',
+            message: reservation.message ?? 'Platform-funded OpenAI quota exhausted.',
+            httpStatus: reservation.httpStatus ?? 402,
+            retryable: reservation.errorCode === 'CONCURRENCY_LIMIT_REACHED',
+            retryAfterSeconds: reservation.retryAfterSeconds,
+            provider,
+            requestId
+          });
+        }
+        reservationId = reservation.reservationId;
       }
-      reservationId = reservation.reservationId;
     }
 
     const started = Date.now();
@@ -442,10 +499,6 @@ export class AIProviderGateway {
         executedAt: new Date().toISOString()
       };
     } catch (err) {
-      if (reservationId) {
-        await this.store.releasePlatformOpenAIReservation(reservationId);
-      }
-
       const providerErr =
         err instanceof ProviderError
           ? err
@@ -457,6 +510,16 @@ export class AIProviderGateway {
               provider,
               requestId
             });
+
+      // Amendment B #5: Handle upstream timeouts conservatively for demo budgets.
+      // Do NOT release the reservation when the upstream billing outcome is ambiguous (TIMEOUT).
+      if (reservationId) {
+        if (input.budgetScope === 'public_demo' && providerErr.code === 'TIMEOUT') {
+          await this.store.commitPlatformOpenAIReservation(reservationId, reservedEstimatedCostUsd);
+        } else {
+          await this.store.releasePlatformOpenAIReservation(reservationId);
+        }
+      }
 
       const reqStatus =
         providerErr.code === 'RATE_LIMITED'

@@ -44,19 +44,77 @@ function asAppStore(storeOrDb: AppStore | Database.Database): AppStore {
   return new SqliteStore(storeOrDb);
 }
 
+/**
+ * Bounded per-instance sliding window rate limiter.
+ * Note (Amendment C): This limiter provides per-instance burst protection only.
+ * Global cross-instance demo limits are enforced atomically in the database
+ * via AppStore.reserveDemoOpenAIUsage().
+ */
 export class SlidingWindowLimiter {
   private hits = new Map<string, number[]>();
+  private readonly windowMs: number;
+  private readonly maxKeys: number;
+  private checksSincePrune = 0;
 
-  check(key: string, maxPerMinute: number, nowMs = Date.now()): { allowed: boolean; retryAfterSeconds: number } {
-    const windowStart = nowMs - 60_000;
-    const recent = (this.hits.get(key) ?? []).filter((t) => t > windowStart);
-    if (recent.length >= maxPerMinute) {
+  constructor(options: { windowMs?: number; maxKeys?: number } = {}) {
+    this.windowMs = Math.max(1_000, options.windowMs ?? 60_000);
+    this.maxKeys = Math.max(1, options.maxKeys ?? 10_000);
+  }
+
+  prune(nowMs = Date.now()): number {
+    const windowStart = nowMs - this.windowMs;
+    let removed = 0;
+    for (const [k, timestamps] of this.hits.entries()) {
+      const recent = timestamps.filter((t) => t > windowStart);
+      if (recent.length === 0) {
+        this.hits.delete(k);
+        removed += 1;
+      } else if (recent.length !== timestamps.length) {
+        this.hits.set(k, recent);
+      }
+    }
+    return removed;
+  }
+
+  getTrackedKeyCount(nowMs?: number): number {
+    if (nowMs !== undefined) {
+      this.prune(nowMs);
+    }
+    return this.hits.size;
+  }
+
+  check(key: string, maxPerWindow: number, nowMs = Date.now()): { allowed: boolean; retryAfterSeconds: number } {
+    this.checksSincePrune += 1;
+    if (this.checksSincePrune >= 256 || this.hits.size >= this.maxKeys) {
+      this.prune(nowMs);
+      this.checksSincePrune = 0;
+    }
+
+    const windowStart = nowMs - this.windowMs;
+    const existing = this.hits.get(key);
+    const recent = existing ? existing.filter((t) => t > windowStart) : [];
+
+    // Enforce hard maxKeys cap for unseen keys by evicting oldest tracked entries
+    if (!existing && this.hits.size >= this.maxKeys) {
+      this.prune(nowMs);
+      while (this.hits.size >= this.maxKeys) {
+        const oldestKey = this.hits.keys().next().value;
+        if (oldestKey === undefined) break;
+        this.hits.delete(oldestKey);
+      }
+    }
+
+    if (recent.length >= maxPerWindow) {
       const oldest = recent[0];
-      const retryAfter = Math.max(1, Math.ceil((oldest + 60_000 - nowMs) / 1000));
+      const retryAfter = Math.max(1, Math.ceil((oldest + this.windowMs - nowMs) / 1000));
+      // Refresh LRU insertion order
+      this.hits.delete(key);
       this.hits.set(key, recent);
       return { allowed: false, retryAfterSeconds: retryAfter };
     }
+
     recent.push(nowMs);
+    this.hits.delete(key);
     this.hits.set(key, recent);
     return { allowed: true, retryAfterSeconds: 0 };
   }
