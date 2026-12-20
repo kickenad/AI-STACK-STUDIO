@@ -45,7 +45,7 @@ function buildManifestYaml(overrides: {
   const pgPoolMax = overrides.pgPoolMax ?? '5';
   const maxInstances = overrides.maxInstances ?? '8';
   const appBudget = overrides.appBudget ?? '42';
-  const sqlInstance = overrides.cloudSqlInstance ?? 'rajibs-mlb-system-svnio:asia-southeast1:ai-studio-5b1571d9';
+  const sqlInstance = overrides.cloudSqlInstance ?? 'rajibs-mlb-system-svnio:asia-southeast1:ai-stack-studio-pg';
 
   return `
 apiVersion: serving.knative.dev/v1
@@ -131,22 +131,18 @@ describe('Phase 5 Deployment Readiness — Connection Budget & Manifest Validati
     expect(() => assertPoolMatchesBudget(mismatchedPool, budget)).toThrow('PG_POOL_ACTUAL_MAX_MISMATCH');
   });
 
-  it('3. Checked-in manifest fails closed ONLY on unresolved SA placeholder and passes once dedicated SA is set', () => {
+  it('3. Checked-in manifest passes with the dedicated runtime SA, KMS key and Secret Manager-backed OPENAI_API_KEY', () => {
     const checkedInPath = path.resolve(process.cwd(), 'deploy/cloud-run.service.yaml');
-    const checkedInRes = validateCloudRunManifest({ manifestPath: checkedInPath });
-    expect(checkedInRes.ok).toBe(false);
-    expect(checkedInRes.errors).toHaveLength(1);
-    expect(checkedInRes.errors[0]).toContain('PLACEHOLDER_SERVICE_ACCOUNT');
-
-    const withValidSaYaml = fs
-      .readFileSync(checkedInPath, 'utf-8')
-      .replace(
-        /PENDING_DEDICATED_CLOUD_RUN_SA@rajibs-mlb-system-svnio\.iam\.gserviceaccount\.com/,
-        'ai-stack-runtime@rajibs-mlb-system-svnio.iam.gserviceaccount.com'
-      );
-    const validRes = validateCloudRunManifest({ yamlContent: withValidSaYaml, runtimeEnv: VALID_ENV });
-    expect(validRes.ok).toBe(true);
-    expect(validRes.budget.fleetMaxConnections).toBe(40);
+    const raw = fs.readFileSync(checkedInPath, 'utf-8');
+    expect(raw).not.toMatch(/PENDING_DEDICATED_CLOUD_RUN_SA/);
+    expect(raw).toContain('serviceAccountName: ai-stack-studio-runtime@rajibs-mlb-system-svnio.iam.gserviceaccount.com');
+    expect(raw).toContain('projects/rajibs-mlb-system-svnio/locations/asia-southeast1/keyRings/ai-stack-studio/cryptoKeys/byok-credentials-kek');
+    expect(raw).toMatch(/name: OPENAI_API_KEY\s+valueFrom:\s+secretKeyRef:\s+name: openai-api-key\s+key: latest/);
+    expect(raw).not.toMatch(/sk-[A-Za-z0-9]/);
+    const res = validateCloudRunManifest({ manifestPath: checkedInPath, runtimeEnv: VALID_ENV });
+    expect(res.errors).toEqual([]);
+    expect(res.ok).toBe(true);
+    expect(res.budget.fleetMaxConnections).toBe(40);
   });
 
   it('4. Structural YAML validator rejects comment decoys, unused blocks, preview SA, duplicate env vars, wrong project/region, and manifest/env mismatch', () => {

@@ -45,6 +45,19 @@ See [`.env.example`](.env.example). Never commit a real `.env` file.
 | `ALLOW_EPHEMERAL_SQLITE` | Acknowledge running without a persistent volume in dev/preview |
 | `BOOTSTRAP_ADMIN_EMAIL` | Verified email allowed to bootstrap the first `super_admin` |
 | `PADDLE_API_KEY`, `PADDLE_WEBHOOK_SECRET`, `PADDLE_ENV` | Paddle Billing credentials and mode |
+| `OPENAI_API_KEY`, `OPENAI_BASE_URL` | Platform-managed OpenAI credentials (server-side only; use Secret Manager in production) |
+| `GCP_KMS_KEY_NAME`, `CREDENTIAL_MASTER_KEY` | KMS-backed envelope encryption for customer BYOK keys (master key is a non-production fallback) |
+
+## OpenAI integration
+
+AI Stack Studio supports two OpenAI credential modes: platform-managed (controlled demos) and customer-owned BYOK (KMS envelope-encrypted, tenant/project-bound, never returned to clients). Platform-funded and BYOK usage are metered separately.
+
+- [Architecture](docs/openai-integration-architecture.md)
+- [Security model](docs/openai-security-model.md)
+- [BYOK guide](docs/openai-byok-guide.md)
+- [Platform-managed usage](docs/openai-platform-managed-usage.md)
+- [Failover behavior](docs/openai-failover-behavior.md)
+- [Partner evidence](docs/openai-partner-evidence.md)
 
 ## Support
 

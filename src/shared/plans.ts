@@ -19,6 +19,13 @@ export interface PlanDefinition {
   versionControl: boolean;
   teamWorkspaces: boolean;
   proExports: boolean;
+  // OpenAI commercial controls (strictly separated: platform-funded vs customer BYOK)
+  byokEnabled: boolean;
+  maxOpenAIProjects: number;
+  maxSavedOpenAIConfigs: number;
+  platformOpenAIDailyRequests: number;
+  platformOpenAIMonthlyBudgetUsd: number;
+  openaiSdkExports: 'basic' | 'advanced';
   highlights: string[];
 }
 
@@ -39,9 +46,16 @@ export const PLAN_MATRIX: Record<PlanId, PlanDefinition> = {
     versionControl: false,
     teamWorkspaces: false,
     proExports: false,
+    byokEnabled: true,
+    maxOpenAIProjects: 1,
+    maxSavedOpenAIConfigs: 2,
+    platformOpenAIDailyRequests: 5,
+    platformOpenAIMonthlyBudgetUsd: 0.25,
+    openaiSdkExports: 'basic',
     highlights: [
       'Full awesome-free-ai-apis directory & search',
-      '1 cloud-saved stack',
+      '1 cloud-saved stack & 1 OpenAI BYOK project',
+      '5 platform-funded OpenAI demo requests / day',
       '10 live endpoint health probes / day',
       '5 failover test runs / day (max 2 hops)',
       'Basic .env & cURL configuration exports',
@@ -64,8 +78,16 @@ export const PLAN_MATRIX: Record<PlanId, PlanDefinition> = {
     versionControl: true,
     teamWorkspaces: false,
     proExports: true,
+    byokEnabled: true,
+    maxOpenAIProjects: 10,
+    maxSavedOpenAIConfigs: 25,
+    platformOpenAIDailyRequests: 100,
+    platformOpenAIMonthlyBudgetUsd: 5.0,
+    openaiSdkExports: 'advanced',
     highlights: [
       'Unlimited saved stacks with cross-device cloud sync',
+      'Up to 10 OpenAI BYOK projects & 25 saved configurations',
+      '100 metered platform-funded OpenAI requests / day',
       'Stack version control with diffs and rollback',
       '250 health probes / day & provider change alerts',
       '100 failover tests / day (up to 5 hops)',
@@ -89,8 +111,16 @@ export const PLAN_MATRIX: Record<PlanId, PlanDefinition> = {
     versionControl: true,
     teamWorkspaces: true,
     proExports: true,
+    byokEnabled: true,
+    maxOpenAIProjects: 50,
+    maxSavedOpenAIConfigs: 200,
+    platformOpenAIDailyRequests: 500,
+    platformOpenAIMonthlyBudgetUsd: 25.0,
+    openaiSdkExports: 'advanced',
     highlights: [
       'Everything in Pro plus shared team workspaces',
+      'Up to 50 OpenAI BYOK projects & shared configurations',
+      '500 metered platform-funded OpenAI requests / day',
       'Shared stack libraries & collaborative diagrams',
       '1,000 health probes / day & priority support queue',
       '500 failover tests / day (up to 10 hops)',

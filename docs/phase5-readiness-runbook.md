@@ -6,7 +6,7 @@
 
 - **Target GCP Project:** `rajibs-mlb-system-svnio`
 - **Target Region:** `asia-southeast1`
-- **Cloud SQL Instance:** `rajibs-mlb-system-svnio:asia-southeast1:ai-studio-5b1571d9`
+- **Cloud SQL Instance:** `rajibs-mlb-system-svnio:asia-southeast1:ai-stack-studio-pg` (POSTGRES_18, ENTERPRISE, `db-g1-small`, zonal, public IP with zero authorized networks, `ssl-mode=ENCRYPTED_ONLY`, flag `max_connections=50`, daily backup 20:00 UTC). Database `ai_stack_studio`, user `ai_stack_app`, password in Secret Manager `ai-stack-studio-db-password` (mounted as `SQL_PASSWORD`). Replaces the stopped Developer-edition `ai-studio-5b1571d9`.
 - **Firestore Database:** `ai-studio-5b1571d9-bc52-45bf-afde-6d870b6b3ca8`
 - **Declarative Manifest:** `deploy/cloud-run.service.yaml` (`minScale: "0"`, `maxScale: "8"`, `PG_POOL_MAX: "5"`, `MAX_CLOUD_RUN_INSTANCES: "8"`, `PG_APP_CONNECTION_BUDGET: "42"`)
 
