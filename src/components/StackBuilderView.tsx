@@ -29,6 +29,7 @@ import {
 } from '../lib/firestoreStore';
 import type { EffectiveEntitlements } from '../../server/quota';
 import { ProviderBrandTile } from './ProviderBrandTile';
+import { ScrollTabs } from './ScrollTabs';
 
 const STACK_ROLES: StackRole[] = [
   'Primary Reasoning',
@@ -318,8 +319,8 @@ export function StackBuilderView({
       )}
 
       {/* Sub-navigation */}
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="flex items-center gap-1 p-1 bg-slate-100 dark:bg-[#16191F] border border-slate-200 dark:border-[#262B36] rounded-lg">
+      <div className="flex flex-wrap items-center justify-between gap-3 min-w-0">
+        <ScrollTabs activeKey={subTab} ariaLabel="Stack Builder sections" className="w-full sm:w-auto">
           {(
             [
               ['builder', 'Routing & Configs', GitBranch],
@@ -331,21 +332,23 @@ export function StackBuilderView({
             <button
               key={id}
               type="button"
+              role="tab"
+              aria-selected={subTab === id}
               onClick={() => {
                 setSubTab(id);
                 if (id === 'versions') handleLoadVersions();
               }}
-              className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap ${
+              className={`min-h-[40px] sm:min-h-0 inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap shrink-0 snap-start ${
                 subTab === id
                   ? 'bg-white dark:bg-[#232834] text-slate-900 dark:text-white shadow-xs'
                   : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
               }`}
             >
-              <Icon className="w-3.5 h-3.5" />
+              <Icon className="w-3.5 h-3.5 shrink-0" />
               {label}
             </button>
           ))}
-        </div>
+        </ScrollTabs>
 
         {savedStacks.length > 0 && (
           <div className="flex items-center gap-2">
@@ -355,7 +358,7 @@ export function StackBuilderView({
                 const match = savedStacks.find((s) => s.id === e.target.value);
                 if (match) onSelectSavedStack(match);
               }}
-              className="px-2.5 py-1.5 text-xs bg-white dark:bg-[#16191F] border border-slate-200 dark:border-[#262B36] rounded-lg text-slate-700 dark:text-slate-200"
+              className="h-11 sm:h-9 px-2.5 text-base sm:text-xs bg-white dark:bg-[#16191F] border border-slate-200 dark:border-[#262B36] rounded-lg text-slate-700 dark:text-slate-200 min-w-0"
             >
               <option value="" disabled>
                 Switch saved stack ({savedStacks.length})
@@ -369,7 +372,7 @@ export function StackBuilderView({
             <button
               type="button"
               onClick={onNewDraft}
-              className="px-2.5 py-1.5 text-xs text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white border border-slate-200 dark:border-[#262B36] rounded-lg bg-white dark:bg-[#16191F]"
+              className="min-h-[44px] sm:min-h-0 px-3 py-1.5 text-xs text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white border border-slate-200 dark:border-[#262B36] rounded-lg bg-white dark:bg-[#16191F] whitespace-nowrap shrink-0"
             >
               New Draft
             </button>
@@ -392,7 +395,7 @@ export function StackBuilderView({
                     value={stackName}
                     onChange={(e) => onChangeMeta({ name: e.target.value })}
                     maxLength={80}
-                    className="w-full px-3 py-2 text-sm bg-white dark:bg-[#101318] border border-slate-200 dark:border-[#262B36] rounded-lg text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-indigo-600/30"
+                    className="w-full h-11 sm:h-9 px-3 py-2 text-base sm:text-sm bg-white dark:bg-[#101318] border border-slate-200 dark:border-[#262B36] rounded-lg text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-indigo-600/30"
                   />
                 </div>
                 <div>
@@ -404,7 +407,7 @@ export function StackBuilderView({
                     value={commitMessage}
                     onChange={(e) => setCommitMessage(e.target.value)}
                     maxLength={160}
-                    className="w-full px-3 py-2 text-sm bg-white dark:bg-[#101318] border border-slate-200 dark:border-[#262B36] rounded-lg text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-indigo-600/30"
+                    className="w-full h-11 sm:h-9 px-3 py-2 text-base sm:text-sm bg-white dark:bg-[#101318] border border-slate-200 dark:border-[#262B36] rounded-lg text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-indigo-600/30"
                   />
                 </div>
               </div>
@@ -419,20 +422,20 @@ export function StackBuilderView({
                   onChange={(e) => onChangeMeta({ description: e.target.value })}
                   maxLength={400}
                   placeholder="e.g. Groq primary LPU route failing over to Cerebras and OpenRouter :free"
-                  className="w-full px-3 py-2 text-sm bg-white dark:bg-[#101318] border border-slate-200 dark:border-[#262B36] rounded-lg text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-indigo-600/30"
+                  className="w-full h-11 sm:h-9 px-3 py-2 text-base sm:text-sm bg-white dark:bg-[#101318] border border-slate-200 dark:border-[#262B36] rounded-lg text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-indigo-600/30"
                 />
               </div>
             </div>
 
             <div className="border border-slate-200 dark:border-[#262B36] rounded-xl bg-white dark:bg-[#16191F] overflow-hidden">
-              <div className="px-5 py-3.5 border-b border-slate-200 dark:border-[#262B36] bg-slate-50 dark:bg-[#1A1E26] flex items-center justify-between">
-                <span className="text-xs font-semibold text-slate-900 dark:text-white">
+              <div className="px-4 sm:px-5 py-3 border-b border-slate-200 dark:border-[#262B36] bg-slate-50 dark:bg-[#1A1E26] flex flex-wrap items-center justify-between gap-2">
+                <span className="text-xs font-semibold text-slate-900 dark:text-white min-w-0">
                   Fallback Priority Chain ({sortedAssignments.length} / 12 hops)
                 </span>
                 <button
                   type="button"
                   onClick={handleAddBlankHop}
-                  className="text-xs font-semibold text-indigo-600 dark:text-indigo-400 hover:underline"
+                  className="min-h-[44px] sm:min-h-0 inline-flex items-center text-xs font-semibold text-indigo-600 dark:text-indigo-400 hover:underline whitespace-nowrap shrink-0"
                 >
                   + Add Provider Hop
                 </button>
@@ -475,7 +478,7 @@ export function StackBuilderView({
                                 )
                               )
                             }
-                            className="px-2.5 py-1.5 text-xs border border-slate-200 dark:border-[#262B36] rounded-lg bg-white dark:bg-[#101318] text-slate-800 dark:text-slate-200"
+                            className="w-full min-w-0 h-11 sm:h-9 px-2.5 text-base sm:text-xs border border-slate-200 dark:border-[#262B36] rounded-lg bg-white dark:bg-[#101318] text-slate-800 dark:text-slate-200"
                           >
                             {STACK_ROLES.map((r) => (
                               <option key={r} value={r}>
@@ -500,7 +503,7 @@ export function StackBuilderView({
                                 )
                               );
                             }}
-                            className="px-2.5 py-1.5 text-xs border border-slate-200 dark:border-[#262B36] rounded-lg bg-white dark:bg-[#101318] text-slate-800 dark:text-slate-200"
+                            className="w-full min-w-0 h-11 sm:h-9 px-2.5 text-base sm:text-xs border border-slate-200 dark:border-[#262B36] rounded-lg bg-white dark:bg-[#101318] text-slate-800 dark:text-slate-200"
                           >
                             {activeProviders.map((p) => (
                               <option key={p.id} value={p.id}>
@@ -518,7 +521,7 @@ export function StackBuilderView({
                                 )
                               )
                             }
-                            className="px-2.5 py-1.5 text-xs font-mono border border-slate-200 dark:border-[#262B36] rounded-lg bg-white dark:bg-[#101318] text-slate-800 dark:text-slate-200"
+                            className="w-full min-w-0 h-11 sm:h-9 px-2.5 text-base sm:text-xs font-mono border border-slate-200 dark:border-[#262B36] rounded-lg bg-white dark:bg-[#101318] text-slate-800 dark:text-slate-200"
                           >
                             {models.map((m) => (
                               <option key={m} value={m}>
@@ -533,27 +536,30 @@ export function StackBuilderView({
                             type="button"
                             onClick={() => handleMove(hop.id, 'up')}
                             disabled={idx === 0}
-                            className="p-1.5 text-slate-500 hover:text-slate-900 dark:hover:text-white disabled:opacity-30"
+                            aria-label="Move hop up"
+                            className="size-11 sm:size-8 inline-flex items-center justify-center rounded-lg text-slate-500 hover:text-slate-900 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-white/5 disabled:opacity-30"
                             title="Move up"
                           >
-                            <ArrowUp className="w-3.5 h-3.5" />
+                            <ArrowUp className="w-4 h-4 sm:w-3.5 sm:h-3.5" />
                           </button>
                           <button
                             type="button"
                             onClick={() => handleMove(hop.id, 'down')}
                             disabled={idx === sortedAssignments.length - 1}
-                            className="p-1.5 text-slate-500 hover:text-slate-900 dark:hover:text-white disabled:opacity-30"
+                            aria-label="Move hop down"
+                            className="size-11 sm:size-8 inline-flex items-center justify-center rounded-lg text-slate-500 hover:text-slate-900 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-white/5 disabled:opacity-30"
                             title="Move down"
                           >
-                            <ArrowDown className="w-3.5 h-3.5" />
+                            <ArrowDown className="w-4 h-4 sm:w-3.5 sm:h-3.5" />
                           </button>
                           <button
                             type="button"
                             onClick={() => handleRemove(hop.id)}
-                            className="p-1.5 text-slate-400 hover:text-rose-600"
+                            aria-label="Remove hop"
+                            className="size-11 sm:size-8 inline-flex items-center justify-center rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/30"
                             title="Remove"
                           >
-                            <Trash2 className="w-3.5 h-3.5" />
+                            <Trash2 className="w-4 h-4 sm:w-3.5 sm:h-3.5" />
                           </button>
                         </div>
                       </div>
@@ -566,8 +572,15 @@ export function StackBuilderView({
 
           {/* Right: Live Config Exporter */}
           <div className="xl:col-span-5 border border-slate-200 dark:border-[#262B36] rounded-xl bg-white dark:bg-[#16191F] overflow-hidden">
-            <div className="px-4 py-3 border-b border-slate-200 dark:border-[#262B36] bg-slate-50 dark:bg-[#1A1E26] flex items-center justify-between gap-2">
-              <div className="flex flex-wrap items-center gap-1">
+            <div className="px-4 py-2.5 border-b border-slate-200 dark:border-[#262B36] bg-slate-50 dark:bg-[#1A1E26] flex items-center justify-between gap-2 min-w-0">
+              <ScrollTabs
+                activeKey={exportPreset}
+                ariaLabel="Export format"
+                bleed={false}
+                pillTrack={false}
+                fadeFromClass="after:from-slate-50 dark:after:from-[#1A1E26]"
+                className="flex-1 min-w-0"
+              >
                 {(
                   [
                     ['env-template', '.env'],
@@ -582,8 +595,10 @@ export function StackBuilderView({
                     <button
                       key={preset}
                       type="button"
+                      role="tab"
+                      aria-selected={exportPreset === preset}
                       onClick={() => onChangeMeta({ exportPreset: preset })}
-                      className={`px-2 py-1 text-xs font-medium rounded-md transition-colors ${
+                      className={`min-h-[40px] sm:min-h-0 px-2.5 py-1 text-xs font-medium rounded-md transition-colors whitespace-nowrap shrink-0 snap-start ${
                         exportPreset === preset
                           ? 'bg-white dark:bg-[#232834] text-slate-900 dark:text-white border border-slate-200 dark:border-[#343B4D]'
                           : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
@@ -594,7 +609,7 @@ export function StackBuilderView({
                     </button>
                   );
                 })}
-              </div>
+              </ScrollTabs>
               <button
                 type="button"
                 disabled={exportPreset !== 'env-template' && !entitlements?.limits.proExports}
@@ -603,7 +618,7 @@ export function StackBuilderView({
                   setCopiedCode(true);
                   setTimeout(() => setCopiedCode(false), 1600);
                 }}
-                className="inline-flex items-center gap-1 text-xs font-medium text-indigo-600 dark:text-indigo-400 hover:underline disabled:opacity-40 shrink-0"
+                className="min-h-[44px] sm:min-h-0 inline-flex items-center gap-1 px-1.5 text-xs font-medium text-indigo-600 dark:text-indigo-400 hover:underline disabled:opacity-40 whitespace-nowrap shrink-0"
               >
                 {copiedCode ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
                 {copiedCode ? 'Copied' : 'Copy'}
@@ -724,9 +739,9 @@ export function StackBuilderView({
           <div className="lg:col-span-5 border border-slate-200 dark:border-[#262B36] rounded-xl bg-white dark:bg-[#16191F] p-5 space-y-5">
             <h2 className="text-base font-semibold text-slate-900 dark:text-white">AI Cost &amp; Capacity Estimator</h2>
             <div>
-              <div className="flex justify-between text-xs mb-1.5">
-                <span className="text-slate-600 dark:text-slate-400">Daily Requests</span>
-                <span className="font-mono font-semibold text-slate-900 dark:text-white tabular-nums">
+              <div className="flex justify-between gap-3 text-xs mb-1.5">
+                <span className="text-slate-600 dark:text-slate-400 min-w-0">Daily Requests</span>
+                <span className="font-mono font-semibold text-slate-900 dark:text-white tabular-nums shrink-0">
                   {dailyRequests.toLocaleString()} / day
                 </span>
               </div>
@@ -742,9 +757,9 @@ export function StackBuilderView({
             </div>
 
             <div>
-              <div className="flex justify-between text-xs mb-1.5">
-                <span className="text-slate-600 dark:text-slate-400">Avg Input Tokens / Request</span>
-                <span className="font-mono font-semibold text-slate-900 dark:text-white tabular-nums">
+              <div className="flex justify-between gap-3 text-xs mb-1.5">
+                <span className="text-slate-600 dark:text-slate-400 min-w-0">Avg Input Tokens / Request</span>
+                <span className="font-mono font-semibold text-slate-900 dark:text-white tabular-nums shrink-0">
                   {avgInputTokens.toLocaleString()}
                 </span>
               </div>
@@ -760,9 +775,9 @@ export function StackBuilderView({
             </div>
 
             <div>
-              <div className="flex justify-between text-xs mb-1.5">
-                <span className="text-slate-600 dark:text-slate-400">Avg Output Tokens / Request</span>
-                <span className="font-mono font-semibold text-slate-900 dark:text-white tabular-nums">
+              <div className="flex justify-between gap-3 text-xs mb-1.5">
+                <span className="text-slate-600 dark:text-slate-400 min-w-0">Avg Output Tokens / Request</span>
+                <span className="font-mono font-semibold text-slate-900 dark:text-white tabular-nums shrink-0">
                   {avgOutputTokens.toLocaleString()}
                 </span>
               </div>
@@ -803,9 +818,9 @@ export function StackBuilderView({
               </p>
             </div>
 
-            <div className="sm:col-span-2 border-t border-slate-200 dark:border-[#242934] pt-4 flex items-center justify-between text-xs text-slate-600 dark:text-slate-400 tabular-nums">
-              <span>Combined Daily Free RPD Capacity ({sortedAssignments.length} hops)</span>
-              <span className="font-mono font-semibold text-slate-900 dark:text-white">
+            <div className="sm:col-span-2 border-t border-slate-200 dark:border-[#242934] pt-4 flex items-center justify-between gap-3 text-xs text-slate-600 dark:text-slate-400 tabular-nums">
+              <span className="min-w-0">Combined Daily Free RPD Capacity ({sortedAssignments.length} hops)</span>
+              <span className="font-mono font-semibold text-slate-900 dark:text-white shrink-0 whitespace-nowrap">
                 {costComparison.totalDailyFreeCapacity.toLocaleString()} req / day
               </span>
             </div>
@@ -815,8 +830,8 @@ export function StackBuilderView({
 
       {subTab === 'versions' && (
         <div className="border border-slate-200 dark:border-[#262B36] rounded-xl bg-white dark:bg-[#16191F] p-5 space-y-4">
-          <div className="flex items-center justify-between border-b border-slate-200 dark:border-[#242934] pb-3">
-            <div>
+          <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between border-b border-slate-200 dark:border-[#242934] pb-3">
+            <div className="min-w-0">
               <h2 className="text-base font-semibold text-slate-900 dark:text-white">Stack Version History</h2>
               <p className="text-xs text-slate-500 dark:text-slate-400">
                 Immutable configuration snapshots saved in Firestore. Restore any revision to your active draft.
@@ -825,7 +840,7 @@ export function StackBuilderView({
             <button
               type="button"
               onClick={handleLoadVersions}
-              className="px-3 py-1.5 text-xs font-medium border border-slate-200 dark:border-[#262B36] rounded-lg hover:bg-slate-50 dark:hover:bg-white/5 text-slate-700 dark:text-slate-200"
+              className="min-h-[44px] sm:min-h-0 self-start sm:self-auto px-3 py-1.5 text-xs font-medium border border-slate-200 dark:border-[#262B36] rounded-lg hover:bg-slate-50 dark:hover:bg-white/5 text-slate-700 dark:text-slate-200 whitespace-nowrap shrink-0"
             >
               Refresh History
             </button>

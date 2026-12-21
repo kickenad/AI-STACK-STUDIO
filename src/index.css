@@ -12,6 +12,11 @@
     font-family: var(--font-sans);
     color: #0f172a;
     background-color: #f8fafc;
+    -webkit-text-size-adjust: 100%;
+  }
+
+  body {
+    overflow-x: clip;
   }
 
   html.dark {

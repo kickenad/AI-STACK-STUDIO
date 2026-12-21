@@ -231,30 +231,32 @@ export function LayerStudioView({
       {/* Prompt & Generator Controls */}
       <div className="border border-slate-200 dark:border-[#262B36] rounded-xl bg-white dark:bg-[#16191F] p-5 space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-3">
-          <div className="flex items-center gap-1 p-1 bg-slate-100 dark:bg-[#101318] border border-slate-200 dark:border-[#262B36] rounded-lg">
+          <div className="flex items-center gap-1 p-1 bg-slate-100 dark:bg-[#101318] border border-slate-200 dark:border-[#262B36] rounded-lg max-w-full overflow-x-auto">
             <button
               type="button"
               onClick={() => setMode('svg')}
-              className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-md ${
+              className={`min-h-[40px] sm:min-h-0 inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-md whitespace-nowrap shrink-0 ${
                 mode === 'svg'
                   ? 'bg-white dark:bg-[#232834] text-slate-900 dark:text-white shadow-xs'
                   : 'text-slate-600 dark:text-slate-400'
               }`}
             >
-              <Layers className="w-3.5 h-3.5" />
-              Layered SVG (&lt;g&gt; Editor)
+              <Layers className="w-3.5 h-3.5 shrink-0" />
+              <span className="sm:hidden">SVG layers</span>
+              <span className="hidden sm:inline">Layered SVG (&lt;g&gt; Editor)</span>
             </button>
             <button
               type="button"
               onClick={() => setMode('cutout')}
-              className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-md ${
+              className={`min-h-[40px] sm:min-h-0 inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-md whitespace-nowrap shrink-0 ${
                 mode === 'cutout'
                   ? 'bg-white dark:bg-[#232834] text-slate-900 dark:text-white shadow-xs'
                   : 'text-slate-600 dark:text-slate-400'
               }`}
             >
-              <ImageIcon className="w-3.5 h-3.5" />
-              Transparent PNG Cutout
+              <ImageIcon className="w-3.5 h-3.5 shrink-0" />
+              <span className="sm:hidden">PNG cutout</span>
+              <span className="hidden sm:inline">Transparent PNG Cutout</span>
             </button>
           </div>
 
@@ -262,7 +264,7 @@ export function LayerStudioView({
             <button
               type="button"
               onClick={handleBuildPromptFromStack}
-              className="px-3 py-1.5 text-xs font-medium text-slate-700 dark:text-slate-200 bg-white dark:bg-[#1A1E26] border border-slate-200 dark:border-[#262B36] rounded-lg hover:bg-slate-50 dark:hover:bg-white/5"
+              className="min-h-[44px] sm:min-h-0 px-3 py-1.5 text-xs font-medium text-slate-700 dark:text-slate-200 bg-white dark:bg-[#1A1E26] border border-slate-200 dark:border-[#262B36] rounded-lg hover:bg-slate-50 dark:hover:bg-white/5 whitespace-nowrap"
             >
               Auto-Fill from Active Stack
             </button>
@@ -279,7 +281,7 @@ export function LayerStudioView({
                     setCutoutImageUrl(null);
                   }
                 }}
-                className="px-2.5 py-1.5 text-xs bg-white dark:bg-[#101318] border border-slate-200 dark:border-[#262B36] rounded-lg text-slate-700 dark:text-slate-200"
+                className="h-11 sm:h-9 px-2.5 text-base sm:text-xs bg-white dark:bg-[#101318] border border-slate-200 dark:border-[#262B36] rounded-lg text-slate-700 dark:text-slate-200 min-w-0 max-w-full"
               >
                 <option value="" disabled>
                   Load saved diagram ({savedDiagrams.length})
@@ -304,7 +306,7 @@ export function LayerStudioView({
               value={title}
               onChange={(e) => setTitle(e.target.value)}
               maxLength={100}
-              className="w-full px-3 py-2 text-sm bg-white dark:bg-[#101318] border border-slate-200 dark:border-[#262B36] rounded-lg text-slate-900 dark:text-slate-100"
+              className="w-full h-11 sm:h-9 px-3 py-2 text-base sm:text-sm bg-white dark:bg-[#101318] border border-slate-200 dark:border-[#262B36] rounded-lg text-slate-900 dark:text-slate-100"
             />
           </div>
           <div className="lg:col-span-7">
@@ -316,7 +318,7 @@ export function LayerStudioView({
               value={prompt}
               onChange={(e) => setPrompt(e.target.value)}
               maxLength={600}
-              className="w-full px-3 py-2 text-sm bg-white dark:bg-[#101318] border border-slate-200 dark:border-[#262B36] rounded-lg text-slate-900 dark:text-slate-100"
+              className="w-full h-11 sm:h-9 px-3 py-2 text-base sm:text-sm bg-white dark:bg-[#101318] border border-slate-200 dark:border-[#262B36] rounded-lg text-slate-900 dark:text-slate-100"
             />
           </div>
           <div className="lg:col-span-2 flex items-end">
@@ -372,12 +374,12 @@ export function LayerStudioView({
 
       {cutoutImageUrl ? (
         <div className="border border-slate-200 dark:border-[#262B36] rounded-xl bg-white dark:bg-[#16191F] p-6 space-y-4">
-          <div className="flex items-center justify-between">
-            <span className="text-sm font-semibold text-slate-900 dark:text-white">Transparent Cutout Preview</span>
+          <div className="flex flex-col gap-2.5 sm:flex-row sm:items-center sm:justify-between">
+            <span className="text-sm font-semibold text-slate-900 dark:text-white min-w-0">Transparent Cutout Preview</span>
             <a
               href={cutoutImageUrl}
               download={`${title.toLowerCase().replace(/[^a-z0-9]+/g, '-') || 'cutout'}.png`}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-white bg-indigo-600 rounded-lg hover:bg-indigo-700"
+              className="min-h-[44px] sm:min-h-0 self-start sm:self-auto inline-flex items-center justify-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-white bg-indigo-600 rounded-lg hover:bg-indigo-700 whitespace-nowrap shrink-0"
             >
               <Download className="w-3.5 h-3.5" />
               Export PNG
@@ -391,34 +393,42 @@ export function LayerStudioView({
         <div className="grid grid-cols-1 xl:grid-cols-12 gap-6 items-start">
           {/* Sanitized SVG Viewport */}
           <div className="xl:col-span-8 border border-slate-200 dark:border-[#262B36] rounded-xl bg-white dark:bg-[#16191F] overflow-hidden">
-            <div className="px-4 py-3 border-b border-slate-200 dark:border-[#262B36] bg-slate-50 dark:bg-[#1A1E26] flex items-center justify-between gap-3">
-              <div className="text-xs font-medium text-slate-700 dark:text-slate-300">
+            <div className="px-4 py-3 border-b border-slate-200 dark:border-[#262B36] bg-slate-50 dark:bg-[#1A1E26] flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+              <div className="text-xs font-medium text-slate-700 dark:text-slate-300 min-w-0">
                 Sanitized Vector Canvas · {svgState.layers.length} &lt;g&gt; layers
               </div>
-              <div className="flex items-center gap-2">
+              <div className="flex flex-wrap items-center gap-2 sm:shrink-0 sm:justify-end">
                 <button
                   type="button"
                   disabled={saving}
                   onClick={handleSaveCloud}
-                  className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-slate-700 dark:text-slate-200 bg-white dark:bg-[#16191F] border border-slate-200 dark:border-[#262B36] rounded-lg hover:bg-slate-50 dark:hover:bg-white/5"
+                  className="min-h-[44px] sm:min-h-0 flex-1 sm:flex-none inline-flex items-center justify-center gap-1.5 px-3 py-2 sm:py-1.5 text-xs font-medium text-slate-700 dark:text-slate-200 bg-white dark:bg-[#16191F] border border-slate-200 dark:border-[#262B36] rounded-lg hover:bg-slate-50 dark:hover:bg-white/5 whitespace-nowrap"
                 >
-                  <Save className="w-3.5 h-3.5" />
+                  <Save className="w-3.5 h-3.5 shrink-0" />
                   {saving ? 'Saving...' : 'Save to Cloud'}
                 </button>
                 <button
                   type="button"
                   onClick={handleDownloadSvg}
-                  className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-white bg-indigo-600 rounded-lg hover:bg-indigo-700"
+                  className="min-h-[44px] sm:min-h-0 flex-1 sm:flex-none inline-flex items-center justify-center gap-1.5 px-3 py-2 sm:py-1.5 text-xs font-semibold text-white bg-indigo-600 rounded-lg hover:bg-indigo-700 whitespace-nowrap"
                 >
-                  <Download className="w-3.5 h-3.5" />
+                  <Download className="w-3.5 h-3.5 shrink-0" />
                   Export .svg
                 </button>
               </div>
             </div>
-            <div
-              className="p-4 bg-slate-50 dark:bg-[#101318] flex items-center justify-center overflow-auto min-h-[420px] [&>svg]:max-w-full [&>svg]:h-auto"
-              dangerouslySetInnerHTML={{ __html: svgState.sanitizedSvg }}
-            />
+            <div className="relative after:pointer-events-none after:absolute after:inset-y-0 after:right-0 after:w-8 after:bg-gradient-to-l after:from-slate-50 dark:after:from-[#101318] after:to-transparent sm:after:hidden">
+              <div
+                tabIndex={0}
+                role="region"
+                aria-label="Vector diagram canvas, scrollable"
+                className="p-4 bg-slate-50 dark:bg-[#101318] flex items-center justify-start sm:justify-center overflow-auto touch-pan-x touch-pan-y min-h-[260px] sm:min-h-[420px] [&>svg]:max-w-none [&>svg]:w-[720px] sm:[&>svg]:w-full [&>svg]:h-auto [&>svg]:shrink-0"
+                dangerouslySetInnerHTML={{ __html: svgState.sanitizedSvg }}
+              />
+            </div>
+            <div className="md:hidden px-4 py-2 text-[11px] text-slate-500 dark:text-slate-400 border-t border-slate-200 dark:border-[#242934] bg-slate-50 dark:bg-[#101318]">
+              Pan to explore · pinch to zoom
+            </div>
           </div>
 
           {/* Layer Inspector */}
@@ -450,7 +460,7 @@ export function LayerStudioView({
                           applyLayerEdits(prev.sanitizedSvg, { type: 'toggle', layerKey: layer.layerKey })
                         );
                       }}
-                      className="text-slate-500 hover:text-slate-900 dark:hover:text-white shrink-0"
+                      className="size-10 sm:size-7 -ml-2 sm:ml-0 inline-flex items-center justify-center rounded-md text-slate-500 hover:text-slate-900 dark:hover:text-white shrink-0"
                       title={layer.visible ? 'Hide layer' : 'Show layer'}
                     >
                       {layer.visible ? <Eye className="w-3.5 h-3.5" /> : <EyeOff className="w-3.5 h-3.5 text-slate-400" />}
@@ -479,7 +489,7 @@ export function LayerStudioView({
                           })
                         );
                       }}
-                      className="p-1 text-slate-400 hover:text-slate-900 dark:hover:text-white disabled:opacity-30"
+                      className="size-10 sm:size-7 inline-flex items-center justify-center rounded-md text-slate-400 hover:text-slate-900 dark:hover:text-white disabled:opacity-30"
                       title="Send backward"
                     >
                       <ArrowUp className="w-3 h-3" />
@@ -497,7 +507,7 @@ export function LayerStudioView({
                           })
                         );
                       }}
-                      className="p-1 text-slate-400 hover:text-slate-900 dark:hover:text-white disabled:opacity-30"
+                      className="size-10 sm:size-7 inline-flex items-center justify-center rounded-md text-slate-400 hover:text-slate-900 dark:hover:text-white disabled:opacity-30"
                       title="Bring forward"
                     >
                       <ArrowDown className="w-3 h-3" />
@@ -513,8 +523,8 @@ export function LayerStudioView({
                   Editing: {selectedLayer.label}
                 </div>
 
-                <div className="grid grid-cols-2 gap-3">
-                  <label className="text-xs text-slate-600 dark:text-slate-400 block">
+                <div className="grid grid-cols-1 gap-3 min-[400px]:grid-cols-2">
+                  <label className="text-xs text-slate-600 dark:text-slate-400 block min-w-0">
                     <span className="block mb-1">Fill Color</span>
                     <input
                       type="color"
@@ -528,10 +538,10 @@ export function LayerStudioView({
                           })
                         )
                       }
-                      className="w-full h-8 border border-slate-200 dark:border-[#262B36] rounded-md cursor-pointer bg-transparent"
+                      className="w-full min-w-0 h-11 sm:h-8 border border-slate-200 dark:border-[#262B36] rounded-md cursor-pointer bg-transparent"
                     />
                   </label>
-                  <label className="text-xs text-slate-600 dark:text-slate-400 block">
+                  <label className="text-xs text-slate-600 dark:text-slate-400 block min-w-0">
                     <span className="block mb-1">Stroke Color</span>
                     <input
                       type="color"
@@ -545,7 +555,7 @@ export function LayerStudioView({
                           })
                         )
                       }
-                      className="w-full h-8 border border-slate-200 dark:border-[#262B36] rounded-md cursor-pointer bg-transparent"
+                      className="w-full min-w-0 h-11 sm:h-8 border border-slate-200 dark:border-[#262B36] rounded-md cursor-pointer bg-transparent"
                     />
                   </label>
                 </div>

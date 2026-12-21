@@ -22,6 +22,7 @@ import {
   XCircle
 } from 'lucide-react';
 import { apiRequest } from '../lib/api';
+import { ScrollTabs } from './ScrollTabs';
 import {
   generateOpenAIEnvTemplate,
   generateOpenAIPythonSdk,
@@ -806,10 +807,11 @@ export function OpenAIWorkspaceView({
       </div>
 
       {/* 11-Screen Navigation Bar (All 10 Phase 6 Screens + Phase 7 Demo) */}
-      <div
-        role="tablist"
-        aria-label="OpenAI Workspace Screens"
-        className="flex items-center gap-1.5 overflow-x-auto pb-1 border-b border-slate-200 dark:border-[#242934]"
+      <ScrollTabs
+        activeKey={currentScreen}
+        ariaLabel="OpenAI Workspace Screens"
+        pillTrack={false}
+        trackClassName="pb-1 border-b border-slate-200 dark:border-[#242934]"
       >
         {WORKSPACE_SCREENS.map((s) => {
           const Icon = s.icon;
@@ -821,7 +823,7 @@ export function OpenAIWorkspaceView({
               role="tab"
               aria-selected={active}
               onClick={() => setScreen(s.id)}
-              className={`inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium rounded-t-lg border-b-2 transition-colors whitespace-nowrap ${
+              className={`min-h-[44px] sm:min-h-0 inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium rounded-t-lg border-b-2 transition-colors whitespace-nowrap shrink-0 snap-start ${
                 active
                   ? s.id === 'demo'
                     ? 'border-emerald-600 text-emerald-700 dark:text-emerald-300 bg-emerald-50/70 dark:bg-emerald-950/30'
@@ -829,13 +831,13 @@ export function OpenAIWorkspaceView({
                   : 'border-transparent text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
               }`}
             >
-              <span className="text-[10px] font-mono opacity-70">{s.num}</span>
-              <Icon className="w-3.5 h-3.5" />
+              <span className="text-[11px] font-mono opacity-70">{s.num}</span>
+              <Icon className="w-3.5 h-3.5 shrink-0" />
               <span>{s.label}</span>
             </button>
           );
         })}
-      </div>
+      </ScrollTabs>
 
       {/* Honest Auth Notice for signed-out visitors (never hides screen structure) */}
       {!isSignedIn && currentScreen !== 'demo' && (
@@ -889,17 +891,17 @@ export function OpenAIWorkspaceView({
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
             {/* Platform-Managed Connection Card */}
             <div className="bg-white dark:bg-[#16191F] border border-slate-200 dark:border-[#262B36] rounded-2xl p-5 space-y-3">
-              <div className="flex items-center justify-between">
-                <div>
-                  <span className="text-[10px] font-mono uppercase tracking-wider text-indigo-600 dark:text-indigo-400">
+              <div className="flex items-start justify-between gap-2">
+                <div className="min-w-0">
+                  <span className="text-[11px] font-mono uppercase tracking-wider text-indigo-600 dark:text-indigo-400">
                     Platform-Managed
                   </span>
-                  <h2 className="text-sm font-bold text-slate-900 dark:text-white mt-0.5">
+                  <h2 className="text-sm font-bold text-slate-900 dark:text-white mt-0.5 break-words">
                     AI Stack Studio Platform OpenAI Credential
                   </h2>
                 </div>
                 <span
-                  className={`px-2 py-0.5 rounded-full text-[11px] font-semibold ${
+                  className={`px-2 py-0.5 rounded-full text-xs font-semibold shrink-0 whitespace-nowrap ${
                     !isSignedIn
                       ? 'bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300'
                       : platformStatus?.billingMaintenancePaused
@@ -941,17 +943,17 @@ export function OpenAIWorkspaceView({
 
             {/* Customer-Owned BYOK Connection Card */}
             <div className="bg-white dark:bg-[#16191F] border border-slate-200 dark:border-[#262B36] rounded-2xl p-5 space-y-3">
-              <div className="flex items-center justify-between">
-                <div>
-                  <span className="text-[10px] font-mono uppercase tracking-wider text-emerald-600 dark:text-emerald-400">
+              <div className="flex items-start justify-between gap-2">
+                <div className="min-w-0">
+                  <span className="text-[11px] font-mono uppercase tracking-wider text-emerald-600 dark:text-emerald-400">
                     Customer-Owned BYOK
                   </span>
-                  <h2 className="text-sm font-bold text-slate-900 dark:text-white mt-0.5">
+                  <h2 className="text-sm font-bold text-slate-900 dark:text-white mt-0.5 break-words">
                     Project OpenAI Connection ({projectId})
                   </h2>
                 </div>
                 <span
-                  className={`px-2 py-0.5 rounded-full text-[11px] font-semibold ${
+                  className={`px-2 py-0.5 rounded-full text-xs font-semibold shrink-0 whitespace-nowrap ${
                     byokConn?.connectionStatus === 'connected'
                       ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300'
                       : 'bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300'
@@ -1096,11 +1098,11 @@ export function OpenAIWorkspaceView({
                   : 'border-slate-200 dark:border-[#262B36] bg-white dark:bg-[#16191F] hover:border-emerald-400'
               }`}
             >
-              <div className="flex items-center justify-between">
-                <span className="text-sm font-bold text-slate-900 dark:text-white">
+              <div className="flex items-start justify-between gap-2">
+                <span className="text-sm font-bold text-slate-900 dark:text-white min-w-0 break-words">
                   Customer-Owned BYOK
                 </span>
-                <span className="text-[10px] font-mono px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 dark:bg-emerald-900/50 dark:text-emerald-300">
+                <span className="text-[11px] font-mono px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 dark:bg-emerald-900/50 dark:text-emerald-300 shrink-0 whitespace-nowrap">
                   CUSTOMER_BYOK
                 </span>
               </div>
@@ -1124,11 +1126,11 @@ export function OpenAIWorkspaceView({
                   : 'border-slate-200 dark:border-[#262B36] bg-white dark:bg-[#16191F] hover:border-indigo-400'
               }`}
             >
-              <div className="flex items-center justify-between">
-                <span className="text-sm font-bold text-slate-900 dark:text-white">
+              <div className="flex items-start justify-between gap-2">
+                <span className="text-sm font-bold text-slate-900 dark:text-white min-w-0 break-words">
                   Platform-Managed
                 </span>
-                <span className="text-[10px] font-mono px-2 py-0.5 rounded-full bg-indigo-100 text-indigo-800 dark:bg-indigo-900/50 dark:text-indigo-300">
+                <span className="text-[11px] font-mono px-2 py-0.5 rounded-full bg-indigo-100 text-indigo-800 dark:bg-indigo-900/50 dark:text-indigo-300">
                   PLATFORM_MANAGED
                 </span>
               </div>
@@ -1178,16 +1180,16 @@ export function OpenAIWorkspaceView({
                         : 'border-slate-200 dark:border-[#262B36] hover:border-indigo-400'
                     }`}
                   >
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="text-xs font-bold text-slate-900 dark:text-white">
+                    <div className="flex items-start justify-between gap-2">
+                      <span className="text-xs font-bold text-slate-900 dark:text-white min-w-0 break-words">
                         {m.displayName}
                       </span>
-                      <span className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300">
+                      <span className="text-[11px] font-mono px-1.5 py-0.5 rounded bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 shrink-0 whitespace-nowrap">
                         {m.family}
                       </span>
                     </div>
-                    <div className="text-[11px] font-mono text-slate-500 mt-1">{m.id}</div>
-                    <div className="mt-2 grid grid-cols-2 gap-1 text-[11px] text-slate-600 dark:text-slate-400">
+                    <div className="text-xs font-mono text-slate-500 mt-1 break-all">{m.id}</div>
+                    <div className="mt-2 grid grid-cols-2 gap-x-3 gap-y-1 text-xs text-slate-600 dark:text-slate-400 [&>div]:min-w-0 [&>div]:break-words">
                       <div>Context: {(m.contextWindow / 1000).toFixed(0)}K</div>
                       <div>Max Out: {(m.maxOutputTokens / 1000).toFixed(0)}K</div>
                       <div>In: ${m.inputCostPer1MUsd}/1M</div>
@@ -1195,14 +1197,14 @@ export function OpenAIWorkspaceView({
                     </div>
                     <div className="mt-2 flex flex-wrap gap-1">
                       {m.supportsResponsesApi && (
-                        <span className="text-[10px] px-1.5 py-0.5 rounded bg-emerald-100 dark:bg-emerald-950/50 text-emerald-700 dark:text-emerald-300">
+                        <span className="text-[11px] px-1.5 py-0.5 rounded bg-emerald-100 dark:bg-emerald-950/50 text-emerald-700 dark:text-emerald-300">
                           Responses API
                         </span>
                       )}
                       {m.recommendedFor.slice(0, 2).map((tag) => (
                         <span
                           key={tag}
-                          className="text-[10px] px-1.5 py-0.5 rounded bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300"
+                          className="text-[11px] px-1.5 py-0.5 rounded bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300"
                         >
                           {tag}
                         </span>
@@ -1343,11 +1345,11 @@ export function OpenAIWorkspaceView({
             onSubmit={handleRunPlayground}
             className="bg-white dark:bg-[#16191F] border border-slate-200 dark:border-[#262B36] rounded-2xl p-5 space-y-4"
           >
-            <div className="flex items-center justify-between">
-              <h2 className="text-sm font-bold text-slate-900 dark:text-white">
+            <div className="flex flex-col gap-1 sm:flex-row sm:items-center sm:justify-between">
+              <h2 className="text-sm font-bold text-slate-900 dark:text-white min-w-0">
                 OpenAI API Playground
               </h2>
-              <span className="text-[11px] font-mono text-indigo-600 dark:text-indigo-400">
+              <span className="text-xs font-mono text-indigo-600 dark:text-indigo-400 break-all">
                 {credentialMode} · {primaryModel}
               </span>
             </div>
@@ -1359,7 +1361,7 @@ export function OpenAIWorkspaceView({
               <select
                 value={primaryModel}
                 onChange={(e) => setPrimaryModel(e.target.value)}
-                className="w-full h-9 px-3 text-xs rounded-lg bg-slate-50 dark:bg-[#111318] border border-slate-200 dark:border-[#262B36] text-slate-900 dark:text-slate-100"
+                className="w-full h-11 sm:h-9 px-3 text-base sm:text-xs rounded-lg bg-slate-50 dark:bg-[#111318] border border-slate-200 dark:border-[#262B36] text-slate-900 dark:text-slate-100"
               >
                 {textModels.map((m) => (
                   <option key={m.id} value={m.id}>
@@ -1377,7 +1379,7 @@ export function OpenAIWorkspaceView({
                 rows={2}
                 value={systemPrompt}
                 onChange={(e) => setSystemPrompt(e.target.value)}
-                className="w-full p-2.5 text-xs rounded-lg bg-slate-50 dark:bg-[#111318] border border-slate-200 dark:border-[#262B36] text-slate-900 dark:text-slate-100"
+                className="w-full p-2.5 text-base sm:text-xs rounded-lg bg-slate-50 dark:bg-[#111318] border border-slate-200 dark:border-[#262B36] text-slate-900 dark:text-slate-100"
               />
             </div>
 
@@ -1389,7 +1391,7 @@ export function OpenAIWorkspaceView({
                 rows={4}
                 value={playgroundPrompt}
                 onChange={(e) => setPlaygroundPrompt(e.target.value)}
-                className="w-full p-2.5 text-xs rounded-lg bg-slate-50 dark:bg-[#111318] border border-slate-200 dark:border-[#262B36] text-slate-900 dark:text-slate-100"
+                className="w-full p-2.5 text-base sm:text-xs rounded-lg bg-slate-50 dark:bg-[#111318] border border-slate-200 dark:border-[#262B36] text-slate-900 dark:text-slate-100"
                 required
               />
             </div>
@@ -1413,7 +1415,7 @@ export function OpenAIWorkspaceView({
                 <div className="p-3.5 rounded-xl bg-slate-50 dark:bg-[#111318] border border-slate-200 dark:border-[#242934] text-xs text-slate-800 dark:text-slate-200 whitespace-pre-wrap leading-relaxed">
                   {playgroundResult.outputText}
                 </div>
-                <div className="grid grid-cols-2 gap-2 text-[11px] font-mono bg-slate-50 dark:bg-[#111318] border border-slate-200 dark:border-[#242934] rounded-xl p-3 text-slate-600 dark:text-slate-400">
+                <div className="grid grid-cols-1 gap-1.5 min-[420px]:grid-cols-2 [&>div]:min-w-0 [&>div]:break-all text-xs font-mono bg-slate-50 dark:bg-[#111318] border border-slate-200 dark:border-[#242934] rounded-xl p-3 text-slate-600 dark:text-slate-400">
                   <div>Provider: {playgroundResult.provider}</div>
                   <div>Actual Model: {playgroundResult.actualModel}</div>
                   <div>Mode: {playgroundResult.credentialMode}</div>
@@ -1463,7 +1465,7 @@ export function OpenAIWorkspaceView({
               type="text"
               value={configName}
               onChange={(e) => setConfigName(e.target.value)}
-              className="w-full h-9 px-3 text-xs rounded-lg bg-slate-50 dark:bg-[#111318] border border-slate-200 dark:border-[#262B36] text-slate-900 dark:text-slate-100"
+              className="w-full h-11 sm:h-9 px-3 text-base sm:text-xs rounded-lg bg-slate-50 dark:bg-[#111318] border border-slate-200 dark:border-[#262B36] text-slate-900 dark:text-slate-100"
               required
             />
           </div>
@@ -1476,7 +1478,7 @@ export function OpenAIWorkspaceView({
               <select
                 value={primaryModel}
                 onChange={(e) => setPrimaryModel(e.target.value)}
-                className="w-full h-9 px-3 text-xs rounded-lg bg-slate-50 dark:bg-[#111318] border border-slate-200 dark:border-[#262B36] text-slate-900 dark:text-slate-100"
+                className="w-full h-11 sm:h-9 px-3 text-base sm:text-xs rounded-lg bg-slate-50 dark:bg-[#111318] border border-slate-200 dark:border-[#262B36] text-slate-900 dark:text-slate-100"
               >
                 {textModels.map((m) => (
                   <option key={m.id} value={m.id}>
@@ -1539,24 +1541,24 @@ export function OpenAIWorkspaceView({
               <div className="text-[11px] font-mono uppercase text-indigo-600 dark:text-indigo-400">
                 Platform-Managed Usage (Metered Quota)
               </div>
-              <div className="mt-2 grid grid-cols-3 gap-3 tabular-nums">
-                <div>
-                  <div className="text-xl font-bold text-slate-900 dark:text-white">
+              <div className="mt-2 grid grid-cols-2 gap-3 sm:grid-cols-3 tabular-nums">
+                <div className="min-w-0">
+                  <div className="text-lg sm:text-xl font-bold text-slate-900 dark:text-white break-words">
                     {projectState?.usageSummary.platformManaged.requests ?? 0}
                   </div>
-                  <div className="text-[11px] text-slate-500">Total Requests</div>
+                  <div className="text-xs text-slate-500">Total Requests</div>
                 </div>
-                <div>
-                  <div className="text-xl font-bold text-slate-900 dark:text-white">
+                <div className="min-w-0">
+                  <div className="text-lg sm:text-xl font-bold text-slate-900 dark:text-white break-words">
                     {(projectState?.usageSummary.platformManaged.totalTokens ?? 0).toLocaleString()}
                   </div>
-                  <div className="text-[11px] text-slate-500">Total Tokens</div>
+                  <div className="text-xs text-slate-500">Total Tokens</div>
                 </div>
-                <div>
-                  <div className="text-xl font-bold text-slate-900 dark:text-white">
+                <div className="col-span-2 sm:col-span-1 min-w-0">
+                  <div className="text-lg sm:text-xl font-bold text-slate-900 dark:text-white break-words">
                     ${(projectState?.usageSummary.platformManaged.estimatedCostUsd ?? 0).toFixed(4)}
                   </div>
-                  <div className="text-[11px] text-slate-500">Est. USD</div>
+                  <div className="text-xs text-slate-500">Est. USD</div>
                 </div>
               </div>
               {projectState && (
@@ -1573,24 +1575,24 @@ export function OpenAIWorkspaceView({
               <div className="text-[11px] font-mono uppercase text-emerald-600 dark:text-emerald-400">
                 Customer-Owned BYOK Usage (Separate Ledger)
               </div>
-              <div className="mt-2 grid grid-cols-3 gap-3 tabular-nums">
-                <div>
-                  <div className="text-xl font-bold text-slate-900 dark:text-white">
+              <div className="mt-2 grid grid-cols-2 gap-3 sm:grid-cols-3 tabular-nums">
+                <div className="min-w-0">
+                  <div className="text-lg sm:text-xl font-bold text-slate-900 dark:text-white break-words">
                     {projectState?.usageSummary.customerByok.requests ?? 0}
                   </div>
-                  <div className="text-[11px] text-slate-500">Total Requests</div>
+                  <div className="text-xs text-slate-500">Total Requests</div>
                 </div>
-                <div>
-                  <div className="text-xl font-bold text-slate-900 dark:text-white">
+                <div className="min-w-0">
+                  <div className="text-lg sm:text-xl font-bold text-slate-900 dark:text-white break-words">
                     {(projectState?.usageSummary.customerByok.totalTokens ?? 0).toLocaleString()}
                   </div>
-                  <div className="text-[11px] text-slate-500">Total Tokens</div>
+                  <div className="text-xs text-slate-500">Total Tokens</div>
                 </div>
-                <div>
-                  <div className="text-xl font-bold text-slate-900 dark:text-white">
+                <div className="col-span-2 sm:col-span-1 min-w-0">
+                  <div className="text-lg sm:text-xl font-bold text-slate-900 dark:text-white break-words">
                     ${(projectState?.usageSummary.customerByok.estimatedCostUsd ?? 0).toFixed(4)}
                   </div>
-                  <div className="text-[11px] text-slate-500">Est. USD</div>
+                  <div className="text-xs text-slate-500">Est. USD</div>
                 </div>
               </div>
               <div className="mt-3 pt-3 border-t border-slate-200 dark:border-[#242934] text-[11px] text-slate-500">
@@ -1599,7 +1601,7 @@ export function OpenAIWorkspaceView({
             </div>
           </div>
 
-          <div className="bg-white dark:bg-[#16191F] border border-slate-200 dark:border-[#262B36] rounded-2xl p-5 overflow-x-auto">
+          <div className="bg-white dark:bg-[#16191F] border border-slate-200 dark:border-[#262B36] rounded-2xl p-5">
             <h2 className="text-sm font-bold text-slate-900 dark:text-white mb-3">
               Recent Execution Records
             </h2>
@@ -1610,32 +1612,43 @@ export function OpenAIWorkspaceView({
                   : 'Sign in to inspect your project execution records.'}
               </p>
             ) : (
-              <table className="w-full text-left text-xs">
-                <thead>
-                  <tr className="border-b border-slate-200 dark:border-[#242934] text-[11px] text-slate-500">
-                    <th className="py-2 pr-3">Time</th>
-                    <th className="py-2 pr-3">Mode</th>
-                    <th className="py-2 pr-3">Model</th>
-                    <th className="py-2 pr-3">Status</th>
-                    <th className="py-2 pr-3">Tokens</th>
-                    <th className="py-2 pr-3">Latency</th>
-                    <th className="py-2">Fallback</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-100 dark:divide-[#20242E] font-mono text-[11px]">
-                  {usageEvents.map((ev) => (
-                    <tr key={ev.id}>
-                      <td className="py-2 pr-3 whitespace-nowrap">{ev.created_at}</td>
-                      <td className="py-2 pr-3">{ev.credential_mode}</td>
-                      <td className="py-2 pr-3">{ev.model}</td>
-                      <td className="py-2 pr-3">{ev.request_status}</td>
-                      <td className="py-2 pr-3">{ev.total_tokens}</td>
-                      <td className="py-2 pr-3">{ev.latency_ms}ms</td>
-                      <td className="py-2">{ev.fallback_used ? 'Yes' : 'No'}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
+              <div className="relative after:pointer-events-none after:absolute after:inset-y-0 after:right-0 after:w-8 after:bg-gradient-to-l after:from-white dark:after:from-[#16191F] after:to-transparent md:after:hidden">
+                <div
+                  tabIndex={0}
+                  role="region"
+                  aria-label="Recent execution records, scrollable"
+                  className="overflow-x-auto"
+                >
+                  <table className="w-full min-w-[600px] text-left text-xs">
+                    <thead>
+                      <tr className="border-b border-slate-200 dark:border-[#242934] text-xs text-slate-500">
+                        <th className="py-2 pr-3 sticky left-0 bg-white dark:bg-[#16191F] z-10">Time</th>
+                        <th className="py-2 pr-3">Mode</th>
+                        <th className="py-2 pr-3">Model</th>
+                        <th className="py-2 pr-3">Status</th>
+                        <th className="py-2 pr-3">Tokens</th>
+                        <th className="py-2 pr-3">Latency</th>
+                        <th className="py-2">Fallback</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-100 dark:divide-[#20242E] font-mono text-xs">
+                      {usageEvents.map((ev) => (
+                        <tr key={ev.id}>
+                          <td className="py-2 pr-3 whitespace-nowrap sticky left-0 bg-white dark:bg-[#16191F] z-10">
+                            {ev.created_at}
+                          </td>
+                          <td className="py-2 pr-3 whitespace-nowrap">{ev.credential_mode}</td>
+                          <td className="py-2 pr-3 break-all">{ev.model}</td>
+                          <td className="py-2 pr-3 whitespace-nowrap">{ev.request_status}</td>
+                          <td className="py-2 pr-3 whitespace-nowrap">{ev.total_tokens}</td>
+                          <td className="py-2 pr-3 whitespace-nowrap">{ev.latency_ms}ms</td>
+                          <td className="py-2 whitespace-nowrap">{ev.fallback_used ? 'Yes' : 'No'}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
             )}
           </div>
         </div>
@@ -1644,9 +1657,9 @@ export function OpenAIWorkspaceView({
       {/* SCREEN 9: Saved Configurations */}
       {currentScreen === 'saved-configs' && (
         <div className="bg-white dark:bg-[#16191F] border border-slate-200 dark:border-[#262B36] rounded-2xl p-5 space-y-4">
-          <div className="flex items-center justify-between">
-            <div>
-              <h2 className="text-sm font-bold text-slate-900 dark:text-white">
+          <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+            <div className="min-w-0">
+              <h2 className="text-sm font-bold text-slate-900 dark:text-white break-words">
                 Saved Project Configurations ({projectId})
               </h2>
               <p className="text-xs text-slate-500 mt-0.5">
@@ -1657,7 +1670,7 @@ export function OpenAIWorkspaceView({
             <button
               type="button"
               onClick={() => setScreen('fallback')}
-              className="px-3 py-1.5 text-xs font-semibold rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white"
+              className="min-h-[44px] sm:min-h-0 self-start sm:self-auto px-3 py-1.5 text-xs font-semibold rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white whitespace-nowrap shrink-0"
             >
               + New Configuration
             </button>
@@ -1690,7 +1703,7 @@ export function OpenAIWorkspaceView({
                         : ' · fallback off'}
                       {' · '}maxTokens: {cfg.max_output_tokens} · temp: {cfg.temperature}
                     </div>
-                    <div className="text-[10px] text-slate-400">Updated: {cfg.updated_at}</div>
+                    <div className="text-[11px] text-slate-400">Updated: {cfg.updated_at}</div>
                   </div>
                   <div className="flex items-center gap-2">
                     <button
@@ -1861,7 +1874,7 @@ export function OpenAIWorkspaceView({
                   <span className="font-semibold">Approved Knowledge Sources:</span>{' '}
                   {demoResult.knowledgeSources.map((s) => s.title).join(' · ')}
                 </div>
-                <div className="grid grid-cols-2 gap-2 text-[11px] font-mono bg-slate-50 dark:bg-[#111318] border border-slate-200 dark:border-[#242934] rounded-xl p-3 text-slate-600 dark:text-slate-400">
+                <div className="grid grid-cols-1 gap-1.5 min-[420px]:grid-cols-2 [&>div]:min-w-0 [&>div]:break-all text-xs font-mono bg-slate-50 dark:bg-[#111318] border border-slate-200 dark:border-[#242934] rounded-xl p-3 text-slate-600 dark:text-slate-400">
                   <div>Provider: {demoResult.executionRecord.provider}</div>
                   <div>Actual Model: {demoResult.executionRecord.actualModel}</div>
                   <div>Mode: {demoResult.executionRecord.credentialMode}</div>
@@ -1873,7 +1886,7 @@ export function OpenAIWorkspaceView({
                     {demoResult.executionRecord.usage.outputTokens} out
                   </div>
                   <div>Latency: {demoResult.executionRecord.latencyMs}ms</div>
-                  <div className="col-span-2 truncate">
+                  <div className="col-span-1 min-[420px]:col-span-2 break-all">
                     Request ID: {demoResult.executionRecord.requestId}
                   </div>
                 </div>

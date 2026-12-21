@@ -23,6 +23,7 @@ import {
 import { PLAN_MATRIX, type BillingCycle, type PlanId } from '../shared/plans';
 import { PROVIDER_CATALOG } from '../shared/catalog';
 import { apiRequest } from '../lib/api';
+import { ScrollTabs } from './ScrollTabs';
 import type { StackAssignment, ExportPreset } from '../lib/exporters';
 import {
   createTeamWorkspace,
@@ -256,12 +257,12 @@ export function UserAccountView({
 
       {/* Visual Quota Progress Bars */}
       <div className="border border-slate-200 dark:border-[#262B36] rounded-xl bg-white dark:bg-[#16191F] p-5 space-y-4">
-        <div className="flex items-center justify-between">
-          <h2 className="text-sm font-semibold text-slate-900 dark:text-white">Your Usage &amp; Allowances</h2>
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h2 className="text-sm font-semibold text-slate-900 dark:text-white min-w-0">Your Usage &amp; Allowances</h2>
           <button
             type="button"
             onClick={() => onNavigate('pricing')}
-            className="text-xs font-medium text-indigo-600 dark:text-indigo-400 hover:underline"
+            className="min-h-[44px] sm:min-h-0 inline-flex items-center text-xs font-medium text-indigo-600 dark:text-indigo-400 hover:underline whitespace-nowrap shrink-0"
           >
             Compare Plans
           </button>
@@ -275,9 +276,9 @@ export function UserAccountView({
                 key={row.label}
                 className="p-4 rounded-xl bg-slate-50 dark:bg-[#1A1E26] border border-slate-200/80 dark:border-[#262B36] space-y-2"
               >
-                <div className="flex items-center justify-between text-xs">
-                  <span className="text-slate-600 dark:text-slate-400">{row.label}</span>
-                  <span className="font-mono font-semibold text-slate-900 dark:text-white">
+                <div className="flex items-center justify-between gap-3 text-xs">
+                  <span className="text-slate-600 dark:text-slate-400 min-w-0">{row.label}</span>
+                  <span className="font-mono font-semibold text-slate-900 dark:text-white shrink-0">
                     {row.used} / {row.max}
                   </span>
                 </div>
@@ -293,15 +294,15 @@ export function UserAccountView({
       {/* Saved Cloud Stacks & Diagrams */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
         <div className="border border-slate-200 dark:border-[#262B36] rounded-xl bg-white dark:bg-[#16191F] overflow-hidden">
-          <div className="px-5 py-3.5 border-b border-slate-200 dark:border-[#242934] flex items-center justify-between">
-            <div className="flex items-center gap-2 text-sm font-semibold text-slate-900 dark:text-white">
-              <FileCode2 className="w-4 h-4 text-indigo-600 dark:text-indigo-400" />
-              Saved Cloud Stacks ({savedStacks.length})
+          <div className="px-4 sm:px-5 py-3 border-b border-slate-200 dark:border-[#242934] flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2 text-sm font-semibold text-slate-900 dark:text-white min-w-0">
+              <FileCode2 className="w-4 h-4 text-indigo-600 dark:text-indigo-400 shrink-0" />
+              <span className="truncate">Saved Cloud Stacks ({savedStacks.length})</span>
             </div>
             <button
               type="button"
               onClick={() => onNavigate('builder')}
-              className="text-xs font-medium text-indigo-600 dark:text-indigo-400 hover:underline"
+              className="min-h-[44px] sm:min-h-0 inline-flex items-center text-xs font-medium text-indigo-600 dark:text-indigo-400 hover:underline whitespace-nowrap shrink-0"
             >
               Open Builder
             </button>
@@ -344,15 +345,15 @@ export function UserAccountView({
         </div>
 
         <div className="border border-slate-200 dark:border-[#262B36] rounded-xl bg-white dark:bg-[#16191F] overflow-hidden">
-          <div className="px-5 py-3.5 border-b border-slate-200 dark:border-[#242934] flex items-center justify-between">
-            <div className="flex items-center gap-2 text-sm font-semibold text-slate-900 dark:text-white">
-              <Layers className="w-4 h-4 text-indigo-600 dark:text-indigo-400" />
-              Saved SVG Diagrams ({savedDiagrams.length})
+          <div className="px-4 sm:px-5 py-3 border-b border-slate-200 dark:border-[#242934] flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2 text-sm font-semibold text-slate-900 dark:text-white min-w-0">
+              <Layers className="w-4 h-4 text-indigo-600 dark:text-indigo-400 shrink-0" />
+              <span className="truncate">Saved SVG Diagrams ({savedDiagrams.length})</span>
             </div>
             <button
               type="button"
               onClick={() => onNavigate('studio')}
-              className="text-xs font-medium text-indigo-600 dark:text-indigo-400 hover:underline"
+              className="min-h-[44px] sm:min-h-0 inline-flex items-center text-xs font-medium text-indigo-600 dark:text-indigo-400 hover:underline whitespace-nowrap shrink-0"
             >
               Open Layer Studio
             </button>
@@ -580,8 +581,8 @@ export function TeamWorkspaceView({
           </div>
 
           <div className="lg:col-span-7 border border-slate-200 dark:border-[#262B36] rounded-xl bg-white dark:bg-[#16191F] p-5 space-y-4">
-            <div className="flex items-center justify-between border-b border-slate-200 dark:border-[#242934] pb-3">
-              <div>
+            <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between border-b border-slate-200 dark:border-[#242934] pb-3">
+              <div className="min-w-0">
                 <h2 className="text-base font-semibold text-slate-900 dark:text-white">Shared Workspace Stacks</h2>
                 <p className="text-xs text-slate-500 dark:text-slate-400">
                   Publish your active draft to share it with workspace members.
@@ -591,7 +592,7 @@ export function TeamWorkspaceView({
                 type="button"
                 disabled={!selectedWsId}
                 onClick={handlePublishActiveStack}
-                className="px-3 py-1.5 text-xs font-semibold text-white bg-indigo-600 rounded-lg hover:bg-indigo-700 disabled:opacity-40"
+                className="min-h-[44px] sm:min-h-0 self-start sm:self-auto px-3 py-1.5 text-xs font-semibold text-white bg-indigo-600 rounded-lg hover:bg-indigo-700 disabled:opacity-40 whitespace-nowrap shrink-0"
               >
                 Publish Current Stack
               </button>
@@ -616,16 +617,16 @@ export function TeamWorkspaceView({
               <div className="divide-y divide-slate-200 dark:divide-[#242934] border border-slate-200 dark:border-[#262B36] rounded-xl overflow-hidden">
                 {wsStacks.map((st) => (
                   <div key={st.id} className="p-3.5 flex items-center justify-between gap-3">
-                    <div>
-                      <div className="text-sm font-medium text-slate-900 dark:text-white">{st.name}</div>
-                      <div className="text-xs font-mono text-slate-500 dark:text-slate-400 mt-0.5">
+                    <div className="min-w-0">
+                      <div className="text-sm font-medium text-slate-900 dark:text-white truncate">{st.name}</div>
+                      <div className="text-xs font-mono text-slate-500 dark:text-slate-400 mt-0.5 truncate">
                         {st.assignments.length} hops · {st.exportPreset}
                       </div>
                     </div>
                     <button
                       type="button"
                       onClick={() => onLoadTeamStack(st)}
-                      className="px-3 py-1.5 text-xs font-medium border border-slate-200 dark:border-[#262B36] rounded-lg hover:bg-slate-50 dark:hover:bg-white/5 text-slate-700 dark:text-slate-200"
+                      className="min-h-[44px] sm:min-h-0 px-3 py-1.5 text-xs font-medium border border-slate-200 dark:border-[#262B36] rounded-lg hover:bg-slate-50 dark:hover:bg-white/5 text-slate-700 dark:text-slate-200 whitespace-nowrap shrink-0"
                     >
                       Load into Editor
                     </button>
@@ -921,30 +922,49 @@ export function BillingAndAccountView({
         {ledger.length === 0 ? (
           <div className="p-4 text-xs text-slate-500 dark:text-slate-400">No billing transactions recorded yet.</div>
         ) : (
-          <table className="w-full text-left text-xs border-collapse tabular-nums">
-            <thead>
-              <tr className="border-b border-slate-200 dark:border-[#242934] text-slate-500 dark:text-slate-400">
-                <th className="py-2 px-4">Date</th>
-                <th className="py-2 px-4">Event</th>
-                <th className="py-2 px-4">Plan</th>
-                <th className="py-2 px-4">Mode</th>
-                <th className="py-2 px-4 text-right">Amount</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-slate-200 dark:divide-[#242934] font-mono text-slate-800 dark:text-slate-200">
+          <>
+            <ul className="divide-y divide-slate-200 dark:divide-[#242934] sm:hidden tabular-nums">
               {ledger.map((row) => (
-                <tr key={row.id}>
-                  <td className="py-2 px-4">{row.created_at.slice(0, 10)}</td>
-                  <td className="py-2 px-4">{row.event_type}</td>
-                  <td className="py-2 px-4">
-                    {row.plan} ({row.billing_cycle})
-                  </td>
-                  <td className="py-2 px-4">{row.mode}</td>
-                  <td className="py-2 px-4 text-right">${(row.amount_cents / 100).toFixed(2)}</td>
-                </tr>
+                <li key={row.id} className="p-4 space-y-1">
+                  <div className="flex items-center justify-between gap-3 text-xs">
+                    <span className="font-mono text-slate-900 dark:text-white">{row.created_at.slice(0, 10)}</span>
+                    <span className="font-mono font-semibold text-slate-900 dark:text-white shrink-0">
+                      ${(row.amount_cents / 100).toFixed(2)}
+                    </span>
+                  </div>
+                  <div className="text-xs text-slate-500 dark:text-slate-400 break-words">
+                    {row.event_type} · {row.plan} ({row.billing_cycle}) · {row.mode}
+                  </div>
+                </li>
               ))}
-            </tbody>
-          </table>
+            </ul>
+            <div className="hidden sm:block overflow-x-auto">
+              <table className="w-full min-w-[520px] text-left text-xs border-collapse tabular-nums">
+                <thead>
+                  <tr className="border-b border-slate-200 dark:border-[#242934] text-slate-500 dark:text-slate-400">
+                    <th className="py-2 px-4">Date</th>
+                    <th className="py-2 px-4">Event</th>
+                    <th className="py-2 px-4">Plan</th>
+                    <th className="py-2 px-4">Mode</th>
+                    <th className="py-2 px-4 text-right">Amount</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-200 dark:divide-[#242934] font-mono text-slate-800 dark:text-slate-200">
+                  {ledger.map((row) => (
+                    <tr key={row.id}>
+                      <td className="py-2 px-4 whitespace-nowrap">{row.created_at.slice(0, 10)}</td>
+                      <td className="py-2 px-4">{row.event_type}</td>
+                      <td className="py-2 px-4 whitespace-nowrap">
+                        {row.plan} ({row.billing_cycle})
+                      </td>
+                      <td className="py-2 px-4 whitespace-nowrap">{row.mode}</td>
+                      <td className="py-2 px-4 text-right whitespace-nowrap">${(row.amount_cents / 100).toFixed(2)}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </>
         )}
       </div>
 
@@ -1308,7 +1328,7 @@ export function AdminConsoleView({
           </div>
 
           {/* Admin Section Tabs */}
-          <div className="flex flex-wrap items-center gap-1 p-1 bg-slate-100 dark:bg-[#16191F] border border-slate-200 dark:border-[#262B36] rounded-lg w-fit">
+          <ScrollTabs activeKey={adminTab} ariaLabel="Admin console sections" className="w-full sm:w-auto">
             {(
               [
                 ['users', 'Users & Plans', Users],
@@ -1320,18 +1340,20 @@ export function AdminConsoleView({
               <button
                 key={id}
                 type="button"
+                role="tab"
+                aria-selected={adminTab === id}
                 onClick={() => setAdminTab(id)}
-                className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap ${
+                className={`min-h-[40px] sm:min-h-0 inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap shrink-0 snap-start ${
                   adminTab === id
                     ? 'bg-white dark:bg-[#232834] text-slate-900 dark:text-white shadow-xs'
                     : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
                 }`}
               >
-                <Icon className="w-3.5 h-3.5" />
+                <Icon className="w-3.5 h-3.5 shrink-0" />
                 {label}
               </button>
             ))}
-          </div>
+          </ScrollTabs>
 
           {/* Tab 1: Friendly Users & Plans Table */}
           {adminTab === 'users' && (
@@ -1345,7 +1367,7 @@ export function AdminConsoleView({
                       value={userSearch}
                       onChange={(e) => setUserSearch(e.target.value)}
                       placeholder="Filter users by email or plan..."
-                      className="w-full pl-9 pr-3 py-1.5 text-xs bg-slate-50 dark:bg-[#101318] border border-slate-200 dark:border-[#262B36] rounded-lg text-slate-900 dark:text-slate-100"
+                      className="w-full h-11 sm:h-9 pl-9 pr-3 text-base sm:text-xs bg-slate-50 dark:bg-[#101318] border border-slate-200 dark:border-[#262B36] rounded-lg text-slate-900 dark:text-slate-100"
                     />
                   </div>
                   <button
@@ -1368,12 +1390,12 @@ export function AdminConsoleView({
                       value={overrideUid}
                       onChange={(e) => setOverrideUid(e.target.value)}
                       placeholder="Paste Firebase UID"
-                      className="flex-1 min-w-[200px] px-3 py-1.5 text-xs font-mono bg-white dark:bg-[#101318] border border-slate-200 dark:border-[#262B36] rounded-lg text-slate-900 dark:text-slate-100"
+                      className="flex-1 min-w-[200px] h-11 sm:h-9 px-3 text-base sm:text-xs font-mono bg-white dark:bg-[#101318] border border-slate-200 dark:border-[#262B36] rounded-lg text-slate-900 dark:text-slate-100"
                     />
                     <select
                       value={overridePlan}
                       onChange={(e) => setOverridePlan(e.target.value as PlanId)}
-                      className="px-3 py-1.5 text-xs border border-slate-200 dark:border-[#262B36] rounded-lg bg-white dark:bg-[#101318] text-slate-800 dark:text-slate-200"
+                      className="h-11 sm:h-9 px-3 text-base sm:text-xs border border-slate-200 dark:border-[#262B36] rounded-lg bg-white dark:bg-[#101318] text-slate-800 dark:text-slate-200"
                     >
                       <option value="free">Free</option>
                       <option value="pro">Pro</option>
@@ -1393,11 +1415,17 @@ export function AdminConsoleView({
                     No users found yet. Users appear here automatically when they sign in with Google.
                   </div>
                 ) : (
-                  <div className="overflow-x-auto">
-                    <table className="w-full text-left border-collapse text-xs">
+                  <div className="relative after:pointer-events-none after:absolute after:inset-y-0 after:right-0 after:w-8 after:bg-gradient-to-l after:from-white dark:after:from-[#16191F] after:to-transparent md:after:hidden">
+                    <div
+                      tabIndex={0}
+                      role="region"
+                      aria-label="Admin users table, scrollable"
+                      className="overflow-x-auto"
+                    >
+                    <table className="w-full min-w-[640px] text-left border-collapse text-xs">
                       <thead>
                         <tr className="bg-slate-50 dark:bg-[#1A1E26] border-b border-slate-200 dark:border-[#262B36] text-slate-500 dark:text-slate-400">
-                          <th className="py-2.5 px-4 font-semibold">User Email</th>
+                          <th className="py-2.5 px-4 font-semibold sticky left-0 bg-slate-50 dark:bg-[#1A1E26] z-10">User Email</th>
                           <th className="py-2.5 px-3 font-semibold">Plan</th>
                           <th className="py-2.5 px-3 font-semibold">Status &amp; Mode</th>
                           <th className="py-2.5 px-4 text-right font-semibold">Quick Plan Change</th>
@@ -1406,21 +1434,21 @@ export function AdminConsoleView({
                       <tbody className="divide-y divide-slate-200 dark:divide-[#242934] tabular-nums">
                         {filteredUsers.map((sub) => (
                           <tr key={sub.uid} className="hover:bg-slate-50/70 dark:hover:bg-white/[0.02]">
-                            <td className="py-3 px-4">
+                            <td className="py-3 px-4 sticky left-0 bg-white dark:bg-[#16191F] z-10">
                               <div className="font-medium text-slate-900 dark:text-white">
                                 {sub.email || 'Email unavailable'}
                               </div>
-                              <div className="text-[11px] font-mono text-slate-400 truncate max-w-[220px]">
+                              <div className="text-[11px] font-mono text-slate-400 truncate max-w-[200px]">
                                 {sub.uid}
                               </div>
                             </td>
-                            <td className="py-3 px-3 font-semibold text-slate-900 dark:text-white">
+                            <td className="py-3 px-3 font-semibold text-slate-900 dark:text-white whitespace-nowrap">
                               {PLAN_MATRIX[sub.plan]?.name ?? sub.plan}
                             </td>
-                            <td className="py-3 px-3 text-slate-600 dark:text-slate-400 font-mono">
+                            <td className="py-3 px-3 text-slate-600 dark:text-slate-400 font-mono whitespace-nowrap">
                               {sub.status} · {sub.mode}
                             </td>
-                            <td className="py-3 px-4 text-right">
+                            <td className="py-3 px-4 text-right whitespace-nowrap">
                               <div className="inline-flex items-center gap-1">
                                 {(['free', 'pro', 'team'] as const).map((planChoice) => (
                                   <button
@@ -1428,7 +1456,7 @@ export function AdminConsoleView({
                                     type="button"
                                     disabled={sub.plan === planChoice}
                                     onClick={() => handleSetUserPlan(sub.uid, sub.email, planChoice)}
-                                    className={`px-2.5 py-1 rounded-md text-xs font-medium transition-colors ${
+                                    className={`min-h-[40px] sm:min-h-0 px-3 py-1 rounded-md text-xs font-medium transition-colors ${
                                       sub.plan === planChoice
                                         ? 'bg-indigo-600 text-white cursor-default'
                                         : 'border border-slate-200 dark:border-[#262B36] text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-white/10'
@@ -1443,6 +1471,7 @@ export function AdminConsoleView({
                         ))}
                       </tbody>
                     </table>
+                    </div>
                   </div>
                 )}
               </div>
@@ -1564,19 +1593,19 @@ export function AdminConsoleView({
               <div className="lg:col-span-4 border border-slate-200 dark:border-[#262B36] rounded-xl bg-white dark:bg-[#16191F] p-5 space-y-3 text-xs">
                 <h2 className="text-sm font-semibold text-slate-900 dark:text-white">Database Health</h2>
                 <div className="space-y-2 tabular-nums">
-                  <div className="flex justify-between">
-                    <span className="text-slate-500 dark:text-slate-400">SQLite Integrity</span>
-                    <span className="font-mono font-semibold text-emerald-600 dark:text-emerald-400">
+                  <div className="flex justify-between gap-3">
+                    <span className="text-slate-500 dark:text-slate-400 shrink-0">SQLite Integrity</span>
+                    <span className="font-mono font-semibold text-emerald-600 dark:text-emerald-400 text-right min-w-0 break-words">
                       {overview.storage.integrityOk ? 'Healthy' : 'Check Needed'}
                     </span>
                   </div>
-                  <div className="flex justify-between">
-                    <span className="text-slate-500 dark:text-slate-400">Schema Migrations</span>
-                    <span className="font-mono text-slate-900 dark:text-white">v{overview.storage.migrationCount}</span>
+                  <div className="flex justify-between gap-3">
+                    <span className="text-slate-500 dark:text-slate-400 shrink-0">Schema Migrations</span>
+                    <span className="font-mono text-slate-900 dark:text-white text-right shrink-0">v{overview.storage.migrationCount}</span>
                   </div>
-                  <div className="flex justify-between gap-2">
-                    <span className="text-slate-500 dark:text-slate-400">Storage Mode</span>
-                    <span className="font-mono text-slate-900 dark:text-white truncate">
+                  <div className="flex justify-between gap-3">
+                    <span className="text-slate-500 dark:text-slate-400 shrink-0">Storage Mode</span>
+                    <span className="font-mono text-slate-900 dark:text-white text-right min-w-0 truncate">
                       {overview.storage.persistenceMode}
                     </span>
                   </div>
@@ -1594,12 +1623,12 @@ export function AdminConsoleView({
                     </div>
                   ) : (
                     overview.auditLogs.map((log) => (
-                      <div key={log.id} className="p-3.5 flex justify-between gap-2">
-                        <div>
-                          <div className="text-slate-900 dark:text-white font-medium">{log.action}</div>
-                          <div className="text-slate-500 dark:text-slate-400">by {log.actor_email}</div>
+                      <div key={log.id} className="p-3.5 flex justify-between gap-3">
+                        <div className="min-w-0">
+                          <div className="text-slate-900 dark:text-white font-medium break-words">{log.action}</div>
+                          <div className="text-slate-500 dark:text-slate-400 truncate">by {log.actor_email}</div>
                         </div>
-                        <div className="text-slate-400 dark:text-slate-500 shrink-0">{log.created_at.slice(0, 19)}</div>
+                        <div className="text-slate-400 dark:text-slate-500 shrink-0 whitespace-nowrap">{log.created_at.slice(0, 19)}</div>
                       </div>
                     ))
                   )}

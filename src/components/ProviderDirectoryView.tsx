@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import {
   Activity,
   AlertTriangle,
@@ -16,6 +16,7 @@ import type { ModalityType, ProviderEntry, TierCategory } from '../shared/catalo
 import type { CloudProviderAlert } from '../lib/firestoreStore';
 import { apiRequest } from '../lib/api';
 import { ProviderBrandTile } from './ProviderBrandTile';
+import { ScrollTabs } from './ScrollTabs';
 
 export interface ProviderWithLiveMeta extends ProviderEntry {
   latestProbe?: {
@@ -88,6 +89,20 @@ export function ProviderDirectoryView({
   const [modalityFilter, setModalityFilter] = useState<'all' | ModalityType>('all');
   const [protocolFilter, setProtocolFilter] = useState<'all' | 'openai' | 'anthropic'>('all');
   const [inspectorOpen, setInspectorOpen] = useState(false);
+
+  useEffect(() => {
+    if (!inspectorOpen) return;
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setInspectorOpen(false);
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => {
+      document.body.style.overflow = prevOverflow;
+      window.removeEventListener('keydown', onKeyDown);
+    };
+  }, [inspectorOpen]);
   const [probingId, setProbingId] = useState<string | null>(null);
   const [probeMessage, setProbeMessage] = useState<string | null>(null);
   const [probeError, setProbeError] = useState<string | null>(null);
@@ -251,12 +266,12 @@ export function ProviderDirectoryView({
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
             placeholder="Filter by provider, model ID, or endpoint..."
-            className="w-full pl-9 pr-3 py-2 text-xs bg-white dark:bg-[#16191F] border border-slate-200 dark:border-[#262B36] rounded-lg text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-indigo-600/30 focus:border-indigo-600"
+            className="w-full h-11 sm:h-9 pl-9 pr-3 text-base sm:text-xs bg-white dark:bg-[#16191F] border border-slate-200 dark:border-[#262B36] rounded-lg text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-indigo-600/30 focus:border-indigo-600"
           />
         </div>
 
-        <div className="flex flex-wrap items-center gap-2">
-          <div className="flex items-center gap-1 p-1 bg-slate-100 dark:bg-[#16191F] rounded-lg border border-slate-200 dark:border-[#262B36]">
+        <div className="flex flex-wrap items-center gap-2 min-w-0">
+          <ScrollTabs activeKey={tierFilter} ariaLabel="Provider tier filter" className="w-full sm:w-auto">
             {(
               [
                 ['all', 'All Tiers'],
@@ -269,8 +284,10 @@ export function ProviderDirectoryView({
               <button
                 key={val}
                 type="button"
+                role="tab"
+                aria-selected={tierFilter === val}
                 onClick={() => setTierFilter(val)}
-                className={`px-2.5 py-1 text-xs font-medium rounded-md transition-colors whitespace-nowrap shrink-0 ${
+                className={`min-h-[40px] sm:min-h-0 px-3 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap shrink-0 snap-start ${
                   tierFilter === val
                     ? 'bg-white dark:bg-[#232834] text-slate-900 dark:text-white shadow-xs'
                     : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
@@ -279,30 +296,34 @@ export function ProviderDirectoryView({
                 {label}
               </button>
             ))}
+          </ScrollTabs>
+
+          <div className="grid grid-cols-2 sm:flex items-center gap-2 w-full sm:w-auto">
+            <select
+              value={modalityFilter}
+              onChange={(e) => setModalityFilter(e.target.value as 'all' | ModalityType)}
+              aria-label="Filter by modality"
+              className="w-full sm:w-auto min-w-0 h-11 sm:h-9 px-2.5 text-base sm:text-xs bg-white dark:bg-[#16191F] border border-slate-200 dark:border-[#262B36] rounded-lg text-slate-700 dark:text-slate-200"
+            >
+              <option value="all">All Modalities</option>
+              <option value="chat">Chat</option>
+              <option value="reasoning">Reasoning</option>
+              <option value="coding">Coding</option>
+              <option value="vision">Vision</option>
+              <option value="embeddings">Embeddings</option>
+            </select>
+
+            <select
+              value={protocolFilter}
+              onChange={(e) => setProtocolFilter(e.target.value as 'all' | 'openai' | 'anthropic')}
+              aria-label="Filter by protocol"
+              className="w-full sm:w-auto min-w-0 h-11 sm:h-9 px-2.5 text-base sm:text-xs bg-white dark:bg-[#16191F] border border-slate-200 dark:border-[#262B36] rounded-lg text-slate-700 dark:text-slate-200"
+            >
+              <option value="all">All Protocols</option>
+              <option value="openai">OpenAI Compatible</option>
+              <option value="anthropic">Anthropic Compatible</option>
+            </select>
           </div>
-
-          <select
-            value={modalityFilter}
-            onChange={(e) => setModalityFilter(e.target.value as 'all' | ModalityType)}
-            className="px-2.5 py-1.5 text-xs bg-white dark:bg-[#16191F] border border-slate-200 dark:border-[#262B36] rounded-lg text-slate-700 dark:text-slate-200"
-          >
-            <option value="all">All Modalities</option>
-            <option value="chat">Chat</option>
-            <option value="reasoning">Reasoning</option>
-            <option value="coding">Coding</option>
-            <option value="vision">Vision</option>
-            <option value="embeddings">Embeddings</option>
-          </select>
-
-          <select
-            value={protocolFilter}
-            onChange={(e) => setProtocolFilter(e.target.value as 'all' | 'openai' | 'anthropic')}
-            className="px-2.5 py-1.5 text-xs bg-white dark:bg-[#16191F] border border-slate-200 dark:border-[#262B36] rounded-lg text-slate-700 dark:text-slate-200"
-          >
-            <option value="all">All Protocols</option>
-            <option value="openai">OpenAI Compatible</option>
-            <option value="anthropic">Anthropic Compatible</option>
-          </select>
         </div>
       </div>
 
@@ -332,9 +353,9 @@ export function ProviderDirectoryView({
 
             return (
               <section key={group.tier} className="space-y-3">
-                <div className="flex items-center justify-between gap-4">
-                  <div>
-                    <h2 className="text-sm font-semibold text-slate-900 dark:text-white">{group.heading}</h2>
+                <div className="flex flex-col gap-2.5 sm:flex-row sm:items-center sm:justify-between">
+                  <div className="min-w-0">
+                    <h2 className="text-sm font-semibold text-slate-900 dark:text-white break-words">{group.heading}</h2>
                     <p className="text-xs text-slate-500 dark:text-slate-400">{group.subtitle}</p>
                   </div>
                   {group.tier !== 'graveyard' && firstActive && (
@@ -347,7 +368,7 @@ export function ProviderDirectoryView({
                         onSelectId(target.id);
                         handleRunProbe(target.id);
                       }}
-                      className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-slate-700 dark:text-slate-200 bg-white dark:bg-[#16191F] border border-slate-200 dark:border-[#262B36] rounded-lg hover:border-indigo-400 transition-colors whitespace-nowrap shrink-0"
+                      className="min-h-[44px] sm:min-h-0 self-start sm:self-auto inline-flex items-center justify-center gap-1.5 px-3 py-1.5 text-xs font-medium text-slate-700 dark:text-slate-200 bg-white dark:bg-[#16191F] border border-slate-200 dark:border-[#262B36] rounded-lg hover:border-indigo-400 transition-colors whitespace-nowrap shrink-0"
                     >
                       <Play className="w-3 h-3" />
                       {probingId === firstActive.id ? 'Probing...' : 'Probe Gateway'}
@@ -402,7 +423,7 @@ export function ProviderDirectoryView({
                               onAddToStack(p, p.featuredModels[0]);
                             }}
                             title={`Add ${p.name} to Stack Builder`}
-                            className="w-7 h-7 rounded-lg border border-slate-200 dark:border-[#2D3342] bg-slate-50 dark:bg-[#1E232D] text-slate-600 dark:text-slate-300 hover:text-white hover:bg-indigo-600 hover:border-indigo-600 flex items-center justify-center transition-colors shrink-0"
+                            className="size-11 sm:size-8 rounded-lg border border-slate-200 dark:border-[#2D3342] bg-slate-50 dark:bg-[#1E232D] text-slate-600 dark:text-slate-300 hover:text-white hover:bg-indigo-600 hover:border-indigo-600 flex items-center justify-center transition-colors shrink-0"
                           >
                             <Plus className="w-3.5 h-3.5" />
                           </button>
@@ -419,20 +440,25 @@ export function ProviderDirectoryView({
         </div>
       )}
 
-      {/* Slide-Over Provider Spec & Live Probe Inspector Drawer */}
+      {/* Slide-Over / Mobile Bottom-Sheet Provider Spec & Live Probe Inspector Drawer */}
       {inspectorOpen && selected && (
-        <div className="fixed inset-0 z-50 flex justify-end">
+        <div className="fixed inset-0 z-50 flex items-end sm:items-stretch sm:justify-end">
           <div
             className="fixed inset-0 bg-slate-900/40 dark:bg-black/60 backdrop-blur-[1px]"
             onClick={() => setInspectorOpen(false)}
           />
-          <div className="relative z-10 w-full max-w-lg bg-white dark:bg-[#14171D] border-l border-slate-200 dark:border-[#262B36] h-full overflow-y-auto p-6 space-y-5 shadow-2xl">
-            <div className="flex items-start justify-between gap-4 border-b border-slate-200 dark:border-[#242934] pb-4">
-              <div className="flex items-center gap-3">
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-label={`${selected.name} inspector`}
+            className="relative z-10 w-full max-h-[92dvh] sm:max-h-none sm:max-w-lg sm:h-full rounded-t-2xl sm:rounded-none bg-white dark:bg-[#14171D] border-t sm:border-t-0 sm:border-l border-slate-200 dark:border-[#262B36] overflow-y-auto overscroll-contain p-4 sm:p-6 pb-[calc(1rem+env(safe-area-inset-bottom))] space-y-5 shadow-2xl"
+          >
+            <div className="sticky -top-4 sm:-top-6 -mx-4 sm:-mx-6 px-4 sm:px-6 pt-4 sm:pt-6 pb-4 bg-white dark:bg-[#14171D] z-10 flex items-start justify-between gap-3 border-b border-slate-200 dark:border-[#242934]">
+              <div className="flex items-center gap-3 min-w-0">
                 <ProviderBrandTile providerId={selected.id} name={selected.name} size="lg" />
-                <div>
-                  <h2 className="text-lg font-bold text-slate-900 dark:text-white">{selected.name}</h2>
-                  <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
+                <div className="min-w-0">
+                  <h2 className="text-lg font-bold text-slate-900 dark:text-white break-words">{selected.name}</h2>
+                  <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400 break-words">
                     <span>{selected.tierCategory}</span>
                     <span aria-hidden="true"> · </span>
                     <span>{selected.openaiCompatible ? 'OpenAI Compatible' : 'Native SDK'}</span>
@@ -446,12 +472,12 @@ export function ProviderDirectoryView({
                 </div>
               </div>
 
-              <div className="flex items-center gap-2 shrink-0">
+              <div className="flex items-center gap-1.5 shrink-0">
                 <a
                   href={selected.officialDocsUrl}
                   target="_blank"
                   rel="noreferrer"
-                  className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium text-indigo-600 dark:text-indigo-400 border border-slate-200 dark:border-[#262B36] rounded-lg hover:bg-slate-50 dark:hover:bg-white/5"
+                  className="min-h-[44px] sm:min-h-0 inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium text-indigo-600 dark:text-indigo-400 border border-slate-200 dark:border-[#262B36] rounded-lg hover:bg-slate-50 dark:hover:bg-white/5"
                 >
                   Docs
                   <ExternalLink className="w-3.5 h-3.5" />
@@ -459,7 +485,7 @@ export function ProviderDirectoryView({
                 <button
                   type="button"
                   onClick={() => setInspectorOpen(false)}
-                  className="p-1.5 rounded-lg text-slate-500 hover:text-slate-900 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-white/5"
+                  className="size-11 inline-flex items-center justify-center rounded-lg text-slate-500 hover:text-slate-900 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-white/5"
                   aria-label="Close inspector"
                 >
                   <X className="w-4 h-4" />
@@ -469,14 +495,14 @@ export function ProviderDirectoryView({
 
             <p className="text-sm text-slate-700 dark:text-slate-300 leading-relaxed">{selected.notes}</p>
 
-            <div className="grid grid-cols-2 gap-3 text-xs tabular-nums">
-              <div className="bg-slate-50 dark:bg-[#1A1E26] border border-slate-200 dark:border-[#262B36] rounded-lg p-3">
+            <div className="grid grid-cols-1 gap-3 min-[420px]:grid-cols-2 text-xs tabular-nums">
+              <div className="min-w-0 bg-slate-50 dark:bg-[#1A1E26] border border-slate-200 dark:border-[#262B36] rounded-lg p-3">
                 <div className="text-slate-500 dark:text-slate-400">Rate Limits</div>
-                <div className="mt-1 font-mono font-medium text-slate-900 dark:text-white">{selected.rateLimits}</div>
+                <div className="mt-1 font-mono font-medium text-slate-900 dark:text-white break-words">{selected.rateLimits}</div>
               </div>
-              <div className="bg-slate-50 dark:bg-[#1A1E26] border border-slate-200 dark:border-[#262B36] rounded-lg p-3">
+              <div className="min-w-0 bg-slate-50 dark:bg-[#1A1E26] border border-slate-200 dark:border-[#262B36] rounded-lg p-3">
                 <div className="text-slate-500 dark:text-slate-400">Context &amp; Signup</div>
-                <div className="mt-1 font-mono font-medium text-slate-900 dark:text-white">
+                <div className="mt-1 font-mono font-medium text-slate-900 dark:text-white break-words">
                   {selected.contextWindow} · {selected.signupFriction}
                 </div>
               </div>
@@ -495,7 +521,7 @@ export function ProviderDirectoryView({
                 <button
                   type="button"
                   onClick={() => handleCopy('baseUrl', selected.baseUrl)}
-                  className="inline-flex items-center gap-1 text-indigo-600 dark:text-indigo-400 hover:underline"
+                  className="min-h-[44px] sm:min-h-0 inline-flex items-center gap-1 text-indigo-600 dark:text-indigo-400 hover:underline"
                 >
                   {copiedKey === 'baseUrl' ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
                   {copiedKey === 'baseUrl' ? 'Copied' : 'Copy'}
@@ -519,7 +545,7 @@ export function ProviderDirectoryView({
                       <button
                         type="button"
                         onClick={() => handleCopy(model, model)}
-                        className="text-xs text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white"
+                        className="min-h-[40px] sm:min-h-0 px-1.5 inline-flex items-center text-xs text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white"
                       >
                         {copiedKey === model ? 'Copied' : 'Copy'}
                       </button>
@@ -530,7 +556,7 @@ export function ProviderDirectoryView({
                             setInspectorOpen(false);
                             onAddToStack(selected, model);
                           }}
-                          className="text-xs font-semibold text-indigo-600 dark:text-indigo-400 hover:underline"
+                          className="min-h-[40px] sm:min-h-0 px-1.5 inline-flex items-center text-xs font-semibold text-indigo-600 dark:text-indigo-400 hover:underline"
                         >
                           Use Model
                         </button>
@@ -542,10 +568,10 @@ export function ProviderDirectoryView({
             </div>
 
             <div className="border-t border-slate-200 dark:border-[#242934] pt-4 space-y-3">
-              <div className="flex items-center justify-between gap-3">
-                <div>
+              <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+                <div className="min-w-0">
                   <div className="text-xs font-semibold text-slate-900 dark:text-white flex items-center gap-1.5">
-                    <ShieldCheck className="w-4 h-4 text-indigo-600 dark:text-indigo-400" />
+                    <ShieldCheck className="w-4 h-4 text-indigo-600 dark:text-indigo-400 shrink-0" />
                     Live Gateway Probe
                   </div>
                   <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
@@ -557,7 +583,7 @@ export function ProviderDirectoryView({
                     type="button"
                     disabled={probingId === selected.id}
                     onClick={() => handleRunProbe(selected.id)}
-                    className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-white bg-indigo-600 rounded-lg hover:bg-indigo-700 disabled:opacity-50 transition-colors whitespace-nowrap shrink-0"
+                    className="min-h-[44px] sm:min-h-0 self-start sm:self-auto inline-flex items-center justify-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-white bg-indigo-600 rounded-lg hover:bg-indigo-700 disabled:opacity-50 transition-colors whitespace-nowrap shrink-0"
                   >
                     <RefreshCw className={`w-3.5 h-3.5 ${probingId === selected.id ? 'animate-spin' : ''}`} />
                     {probingId === selected.id ? 'Probing...' : 'Probe Endpoint'}
@@ -567,27 +593,27 @@ export function ProviderDirectoryView({
 
               {selected.latestProbe && (
                 <div className="bg-slate-50 dark:bg-[#1A1E26] border border-slate-200 dark:border-[#262B36] rounded-lg p-3 text-xs space-y-1.5 tabular-nums">
-                  <div className="flex justify-between">
-                    <span className="text-slate-500 dark:text-slate-400">HTTP Status</span>
-                    <span className="font-mono text-slate-900 dark:text-white">
+                  <div className="flex justify-between gap-3">
+                    <span className="text-slate-500 dark:text-slate-400 shrink-0">HTTP Status</span>
+                    <span className="font-mono text-right text-slate-900 dark:text-white min-w-0 break-words">
                       {selected.latestProbe.http_status ?? 'Timeout'}
                     </span>
                   </div>
-                  <div className="flex justify-between">
-                    <span className="text-slate-500 dark:text-slate-400">Latency</span>
-                    <span className="font-mono text-slate-900 dark:text-white">
+                  <div className="flex justify-between gap-3">
+                    <span className="text-slate-500 dark:text-slate-400 shrink-0">Latency</span>
+                    <span className="font-mono text-right text-slate-900 dark:text-white min-w-0 break-words">
                       {selected.latestProbe.latency_ms ?? '—'} ms
                     </span>
                   </div>
-                  <div className="flex justify-between">
-                    <span className="text-slate-500 dark:text-slate-400">Status Detail</span>
-                    <span className="text-slate-800 dark:text-slate-200">
+                  <div className="flex justify-between gap-3">
+                    <span className="text-slate-500 dark:text-slate-400 shrink-0">Status Detail</span>
+                    <span className="text-right text-slate-800 dark:text-slate-200 min-w-0 break-words">
                       {selected.latestProbe.model_availability}
                     </span>
                   </div>
-                  <div className="flex justify-between">
-                    <span className="text-slate-500 dark:text-slate-400">Last Checked</span>
-                    <span className="font-mono text-slate-600 dark:text-slate-400">
+                  <div className="flex justify-between gap-3">
+                    <span className="text-slate-500 dark:text-slate-400 shrink-0">Last Checked</span>
+                    <span className="font-mono text-right text-slate-600 dark:text-slate-400 min-w-0 break-words">
                       {new Date(selected.latestProbe.checked_at).toLocaleTimeString()}
                     </span>
                   </div>
