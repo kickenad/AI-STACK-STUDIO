@@ -44,6 +44,7 @@ import { OpenAIProviderAdapter } from './server/providers/openai.ts';
 import { AIProviderGateway, ProviderCircuitBreaker } from './server/providers/gateway.ts';
 import { mountOpenAIRoutes } from './server/providers/routes.ts';
 import type { ProviderAdapter } from './server/providers/types.ts';
+import type { TurnstileReplayCache, TurnstileVerifier } from './server/providers/demoSecurity.ts';
 
 export interface AppDependencies {
   db?: Database.Database;
@@ -58,6 +59,8 @@ export interface AppDependencies {
   getPlatformOpenAIKey?: () => string | undefined;
   gatewayMaxRetries?: number;
   gatewayBackoffMs?: number;
+  turnstileVerifier?: TurnstileVerifier;
+  turnstileReplayCache?: TurnstileReplayCache;
   gatewayCircuitBreaker?: ProviderCircuitBreaker;
 }
 
@@ -116,7 +119,16 @@ export function createApp(deps: AppDependencies = {}): {
   const runProbe = deps.probeRunner ?? ((id: string) => probeAllowlistedProvider(id, safeAgent));
   const runFailover = deps.failoverRunner ?? ((hops: FailoverHopInput[]) => runFailoverSequence(hops, safeAgent));
 
-  app.set('trust proxy', 1);
+  // Amendment C: Do not configure an arbitrary hop count for trust proxy.
+  // Default to false (only trust explicit verified LB CIDRs if TRUST_PROXY_CIDRS is set);
+  // Cloudflare edge IP extraction is verified separately via X-Origin-Verify + CF-Connecting-IP.
+  const trustProxyCidrs = (process.env.TRUST_PROXY_CIDRS ?? '').trim();
+  app.set(
+    'trust proxy',
+    trustProxyCidrs
+      ? trustProxyCidrs.split(',').map((c) => c.trim()).filter(Boolean)
+      : false
+  );
 
   // Raw body route for Paddle Webhook HMAC verification MUST precede express.json()
   app.post(
@@ -997,7 +1009,9 @@ export function createApp(deps: AppDependencies = {}): {
     credentialDeps,
     billingEnv,
     burstLimiter,
-    isBillingMaintenanceMode
+    isBillingMaintenanceMode,
+    turnstileVerifier: deps.turnstileVerifier,
+    turnstileReplayCache: deps.turnstileReplayCache
   });
 
   return { app, store, db: rawDb };

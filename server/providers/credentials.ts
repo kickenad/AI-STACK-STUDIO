@@ -217,11 +217,22 @@ export async function connectOrRotateCustomerOpenAI(params: {
 
   const validation = await deps.openaiAdapter.validateKey(apiKey.trim(), { requestId });
   if (!validation.valid) {
+    const errCode = validation.errorCode ?? 'INVALID_API_KEY';
+    const httpStatus =
+      errCode === 'RATE_LIMITED'
+        ? 429
+        : errCode === 'TIMEOUT'
+          ? 504
+          : errCode === 'PROVIDER_UNAVAILABLE'
+            ? 502
+            : errCode === 'PERMISSION_DENIED'
+              ? 403
+              : 401;
     throw new ProviderError({
-      code: validation.errorCode ?? 'INVALID_API_KEY',
+      code: errCode,
       message: validation.errorMessage ?? 'OpenAI key validation failed.',
-      httpStatus: validation.errorCode === 'RATE_LIMITED' ? 429 : validation.errorCode === 'TIMEOUT' ? 504 : 401,
-      retryable: validation.errorCode === 'RATE_LIMITED' || validation.errorCode === 'TIMEOUT',
+      httpStatus,
+      retryable: errCode === 'RATE_LIMITED' || errCode === 'TIMEOUT' || errCode === 'PROVIDER_UNAVAILABLE',
       provider: 'openai',
       requestId
     });
@@ -289,36 +300,93 @@ export async function validateStoredOpenAIConnection(params: {
     return { validation };
   }
 
-  const resolved = await resolveCredential({
-    tenantId,
-    projectId,
-    provider: 'openai',
-    credentialMode,
-    deps,
-    requestId
-  });
-
-  const validation = await deps.openaiAdapter.validateKey(resolved.apiKey, { requestId });
+  // P0-3 + Amendment D: Dedicated validation lookup for CUSTOMER_BYOK that bypasses the 'invalid'
+  // status gate ONLY for re-validation, while still enforcing strict tenant/project ownership.
+  // Normal generation continues to use resolveCredential(), which refuses invalid and revoked keys.
+  let apiKeyToValidate: string;
+  let existingRow: ProviderConnectionRow | null = null;
 
   if (credentialMode === 'CUSTOMER_BYOK') {
-    const existing = await deps.store.getProviderConnection(tenantId, projectId, 'openai', 'CUSTOMER_BYOK');
-    if (existing) {
-      const nextStatus: ConnectionStatus = validation.valid
-        ? 'connected'
-        : validation.errorCode === 'EXPIRED_OR_REVOKED_KEY'
+    const row = await deps.store.getProviderConnection(tenantId, projectId, 'openai', 'CUSTOMER_BYOK');
+    if (!row) {
+      const anyForProject = await deps.store.findProviderConnectionByProject(projectId, 'openai', 'CUSTOMER_BYOK');
+      if (anyForProject && anyForProject.tenant_id !== tenantId) {
+        throw new ProviderError({
+          code: 'UNAUTHORIZED_TENANT',
+          message: 'Access denied: project credential belongs to a different tenant.',
+          httpStatus: 403,
+          retryable: false,
+          provider: 'openai',
+          requestId
+        });
+      }
+      throw new ProviderError({
+        code: 'CREDENTIAL_NOT_FOUND',
+        message: 'No customer OpenAI BYOK credential is connected for this project.',
+        httpStatus: 404,
+        retryable: false,
+        provider: 'openai',
+        requestId
+      });
+    }
+    if (row.tenant_id !== tenantId || row.project_id !== projectId) {
+      throw new ProviderError({
+        code: 'UNAUTHORIZED_TENANT',
+        message: 'Access denied: credential tenant/project binding mismatch.',
+        httpStatus: 403,
+        retryable: false,
+        provider: 'openai',
+        requestId
+      });
+    }
+    if (row.connection_status === 'revoked' || row.connection_status === 'expired' || row.revoked_at) {
+      throw new ProviderError({
+        code: 'EXPIRED_OR_REVOKED_KEY',
+        message: 'The connected OpenAI BYOK credential has been revoked or expired. Rotate or reconnect your key.',
+        httpStatus: 401,
+        retryable: false,
+        provider: 'openai',
+        requestId
+      });
+    }
+    const aad = buildCredentialAad(tenantId, projectId, 'openai');
+    apiKeyToValidate = await decryptSecretEnvelope(row.encrypted_secret, aad, deps.kms);
+    existingRow = row;
+  } else {
+    const resolved = await resolveCredential({
+      tenantId,
+      projectId,
+      provider: 'openai',
+      credentialMode,
+      deps,
+      requestId
+    });
+    apiKeyToValidate = resolved.apiKey;
+  }
+
+  const validation = await deps.openaiAdapter.validateKey(apiKeyToValidate, { requestId });
+
+  if (credentialMode === 'CUSTOMER_BYOK' && existingRow) {
+    // P0-3 + Amendment D: On inconclusive results (429, 5xx, timeout, network error, 403 permission restriction),
+    // preserve the existing connection_status while recording the error code and timestamp.
+    const nextStatus: ConnectionStatus = validation.valid
+      ? 'connected'
+      : validation.status === 'inconclusive'
+        ? existingRow.connection_status
+        : validation.status === 'revoked'
           ? 'revoked'
           : 'invalid';
-      const updated: ProviderConnectionRow = {
-        ...existing,
-        connection_status: nextStatus,
-        last_error_code: validation.valid ? '' : (validation.errorCode ?? 'INVALID_API_KEY'),
-        last_validated_at: validation.checkedAt,
-        updated_at: new Date().toISOString(),
-        revoked_at: nextStatus === 'revoked' ? new Date().toISOString() : existing.revoked_at
-      };
-      await deps.store.upsertProviderConnection(updated);
-      return { validation, connection: toSafeConnection(updated) };
-    }
+    const nowIso = new Date().toISOString();
+    const updated: ProviderConnectionRow = {
+      ...existingRow,
+      connection_status: nextStatus,
+      last_error_code: validation.valid ? '' : (validation.errorCode ?? 'INVALID_API_KEY'),
+      last_validated_at: validation.checkedAt,
+      updated_at: nowIso,
+      revoked_at: nextStatus === 'revoked' ? nowIso : existingRow.revoked_at
+    };
+    await deps.store.upsertProviderConnection(updated);
+    return { validation, connection: toSafeConnection(updated) };
   }
 
   return { validation };

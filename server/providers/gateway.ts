@@ -5,7 +5,7 @@ import {
   DEFAULT_OPENAI_MODEL,
   estimateOpenAICostUsd,
   validateFallbackCompatibility
-} from './openaiModels.ts';
+, estimateMaxOpenAICostUsd } from './openaiModels.ts';
 import { redactSecrets, safeLog } from './redaction.ts';
 import {
   ProviderError,
@@ -109,7 +109,11 @@ export interface GatewayGenerateInput {
    * Even if a caller attempts to request switching, BYOK never falls back to PLATFORM_MANAGED.
    */
   allowFundingSourceSwitch?: false;
-  skipPlatformQuota?: boolean;
+  budgetScope?: 'user_plan' | 'public_demo';
+  demoLimits?: { dailyRequestLimit: number; dailyUsdLimit: number };
+  maxRetries?: number;
+  maxExecutionMs?: number;
+  reservationTtlMs?: number;
 }
 
 export interface GatewayGenerateOutput extends GenerationResponse {
@@ -160,12 +164,32 @@ export class AIProviderGateway {
     apiKey: string,
     model: string,
     input: GatewayGenerateInput,
-    requestId: string
+    requestId: string,
+    executionSignal?: AbortSignal,
+    maxRetriesOverride?: number,
+    deadlineMs?: number
   ): Promise<{ response: GenerationResponse; attempts: number }> {
     let attempts = 0;
     let lastError: ProviderError | null = null;
+    const effectiveMaxRetries = Math.min(this.maxRetries, Math.max(0, maxRetriesOverride ?? this.maxRetries));
 
-    for (let attempt = 0; attempt <= this.maxRetries; attempt++) {
+    for (let attempt = 0; attempt <= effectiveMaxRetries; attempt++) {
+      if (executionSignal?.aborted || (deadlineMs !== undefined && Date.now() >= deadlineMs)) {
+        throw new ProviderError({
+          code: 'TIMEOUT',
+          message: 'Bounded execution deadline exceeded before upstream completion.',
+          httpStatus: 504,
+          retryable: true,
+          provider: adapter.providerId,
+          requestId
+        });
+      }
+      const remainingMs = deadlineMs !== undefined ? Math.max(50, deadlineMs - Date.now()) : undefined;
+      const attemptTimeoutMs =
+        remainingMs !== undefined && input.timeoutMs !== undefined
+          ? Math.min(input.timeoutMs, remainingMs)
+          : (remainingMs ?? input.timeoutMs);
+
       attempts += 1;
       try {
         const response = await adapter.generateText(apiKey, {
@@ -175,9 +199,9 @@ export class AIProviderGateway {
           messages: input.messages,
           maxOutputTokens: input.maxOutputTokens,
           temperature: input.temperature,
-          timeoutMs: input.timeoutMs,
+          timeoutMs: attemptTimeoutMs,
           requestId,
-          signal: input.signal,
+          signal: executionSignal ?? input.signal,
           apiStyle: input.apiStyle
         });
         this.circuitBreaker.recordSuccess(adapter.providerId, model);
@@ -204,7 +228,17 @@ export class AIProviderGateway {
 
         this.circuitBreaker.recordTransientFailure(adapter.providerId, model);
 
-        if (attempt < this.maxRetries) {
+        if (attempt < effectiveMaxRetries) {
+          if (executionSignal?.aborted || (deadlineMs !== undefined && Date.now() >= deadlineMs)) {
+            throw new ProviderError({
+              code: 'TIMEOUT',
+              message: 'Bounded execution deadline exceeded during retry backoff.',
+              httpStatus: 504,
+              retryable: true,
+              provider: adapter.providerId,
+              requestId
+            });
+          }
           const retryAfterMs = providerErr.retryAfterSeconds
             ? Math.min(2000, providerErr.retryAfterSeconds * 1000)
             : this.baseBackoffMs * Math.pow(2, attempt);
@@ -284,40 +318,126 @@ export class AIProviderGateway {
 
     // Separate commercial accounting: reserve platform quota ONLY for PLATFORM_MANAGED.
     // CUSTOMER_BYOK never consumes platform-funded quota!
+    // Amendment B: Public demo traffic uses its own atomic global UTC daily budget (never bypassed, fails closed).
     let reservationId: string | undefined;
-    if (input.credentialMode === 'PLATFORM_MANAGED' && !input.skipPlatformQuota) {
-      const estimatedCost = estimateOpenAICostUsd(primaryModel, 400, input.maxOutputTokens ?? 512);
-      const reservation = await this.store.reservePlatformOpenAIUsage(
-        input.userId,
-        input.billingEnv,
-        Math.max(0.0005, estimatedCost)
-      );
-      if (!reservation.ok) {
-        await this.recordUsageEvent({
-          input,
-          model: primaryModel,
-          status: 'rejected',
-          errorCode: reservation.errorCode ?? 'QUOTA_EXCEEDED',
-          requestId,
-          fallbackUsed: false,
-          latencyMs: 0
-        });
-        throw new ProviderError({
-          code: reservation.errorCode === 'CONCURRENCY_LIMIT_REACHED' ? 'RATE_LIMITED' : 'QUOTA_EXCEEDED',
-          message: reservation.message ?? 'Platform-funded OpenAI quota exhausted.',
-          httpStatus: reservation.httpStatus ?? 402,
-          retryable: reservation.errorCode === 'CONCURRENCY_LIMIT_REACHED',
-          retryAfterSeconds: reservation.retryAfterSeconds,
-          provider,
-          requestId
-        });
+    let reservedEstimatedCostUsd = 0;
+    if (input.credentialMode === 'PLATFORM_MANAGED') {
+      if (input.budgetScope === 'public_demo') {
+        const dailyRequestLimit = input.demoLimits?.dailyRequestLimit ?? 200;
+        const dailyUsdLimit = input.demoLimits?.dailyUsdLimit ?? 1.0;
+        const estInputTokens = Math.max(
+          400,
+          Math.ceil(((input.systemPrompt?.length ?? 0) + (input.prompt?.length ?? 0)) / 3)
+        );
+        const maxOut = input.maxOutputTokens ?? 320;
+        const primaryMaxCost = estimateMaxOpenAICostUsd(primaryModel, estInputTokens, maxOut);
+        const fallbackMaxCost = fallbackEnabled ? estimateMaxOpenAICostUsd(fallbackModel, estInputTokens, maxOut) : 0;
+        reservedEstimatedCostUsd = Math.max(primaryMaxCost, fallbackMaxCost);
+
+        let reservation;
+        // Rule 5: Guarantee reservation TTL strictly exceeds bounded demo execution time + reconciliation buffer
+        const boundedDemoExecMs = Math.max(100, input.maxExecutionMs ?? 25_000);
+        const demoReservationTtlMs = Math.max(input.reservationTtlMs ?? 90_000, boundedDemoExecMs + 30_000);
+
+        try {
+          reservation = await this.store.reserveDemoOpenAIUsage(
+            dailyRequestLimit,
+            dailyUsdLimit,
+            reservedEstimatedCostUsd,
+            demoReservationTtlMs
+          );
+        } catch {
+          // Amendment B #7: Fail closed if budget state cannot be verified
+          throw new ProviderError({
+            code: 'PROVIDER_UNAVAILABLE',
+            message: 'Unable to verify global demonstration budget state. Failing closed.',
+            httpStatus: 503,
+            retryable: true,
+            provider,
+            requestId
+          });
+        }
+
+        if (!reservation.ok) {
+          await this.recordUsageEvent({
+            input,
+            model: primaryModel,
+            status: 'rejected',
+            errorCode: reservation.errorCode ?? 'DEMO_BUDGET_EXCEEDED',
+            requestId,
+            fallbackUsed: false,
+            latencyMs: 0
+          });
+          throw new ProviderError({
+            code: 'DEMO_BUDGET_EXCEEDED',
+            message: reservation.message ?? 'Global daily demonstration budget exhausted.',
+            httpStatus: reservation.httpStatus ?? 429,
+            retryable: false,
+            provider,
+            requestId
+          });
+        }
+        reservationId = reservation.reservationId;
+      } else {
+        const estimatedCost = estimateOpenAICostUsd(primaryModel, 400, input.maxOutputTokens ?? 512);
+        reservedEstimatedCostUsd = Math.max(0.0005, estimatedCost);
+        const reservation = await this.store.reservePlatformOpenAIUsage(
+          input.userId,
+          input.billingEnv,
+          reservedEstimatedCostUsd
+        );
+        if (!reservation.ok) {
+          await this.recordUsageEvent({
+            input,
+            model: primaryModel,
+            status: 'rejected',
+            errorCode: reservation.errorCode ?? 'QUOTA_EXCEEDED',
+            requestId,
+            fallbackUsed: false,
+            latencyMs: 0
+          });
+          throw new ProviderError({
+            code: reservation.errorCode === 'CONCURRENCY_LIMIT_REACHED' ? 'RATE_LIMITED' : 'QUOTA_EXCEEDED',
+            message: reservation.message ?? 'Platform-funded OpenAI quota exhausted.',
+            httpStatus: reservation.httpStatus ?? 402,
+            retryable: reservation.errorCode === 'CONCURRENCY_LIMIT_REACHED',
+            retryAfterSeconds: reservation.retryAfterSeconds,
+            provider,
+            requestId
+          });
+        }
+        reservationId = reservation.reservationId;
       }
-      reservationId = reservation.reservationId;
     }
 
     const started = Date.now();
     let totalAttempts = 0;
     let circuitTripped = false;
+    const effectiveMaxExecutionMs =
+      input.budgetScope === 'public_demo'
+        ? Math.max(100, input.maxExecutionMs ?? 25_000)
+        : input.maxExecutionMs;
+    const effectiveMaxRetries =
+      input.budgetScope === 'public_demo'
+        ? Math.min(this.maxRetries, Math.max(0, input.maxRetries ?? 1))
+        : input.maxRetries;
+    const deadlineMs = effectiveMaxExecutionMs !== undefined ? started + effectiveMaxExecutionMs : undefined;
+    let deadlineController: AbortController | undefined;
+    let deadlineTimer: ReturnType<typeof setTimeout> | undefined;
+    if (effectiveMaxExecutionMs !== undefined) {
+      deadlineController = new AbortController();
+      if (input.signal) {
+        if (input.signal.aborted) {
+          deadlineController.abort(input.signal.reason);
+        } else {
+          input.signal.addEventListener('abort', () => deadlineController?.abort(input.signal?.reason), { once: true });
+        }
+      }
+      deadlineTimer = setTimeout(() => {
+        deadlineController?.abort(new Error('DEMO_EXECUTION_DEADLINE_EXCEEDED'));
+      }, effectiveMaxExecutionMs);
+    }
+    const executionSignal = deadlineController?.signal ?? input.signal;
 
     try {
       let result: GenerationResponse | null = null;
@@ -337,7 +457,7 @@ export class AIProviderGateway {
         });
       } else {
         try {
-          const exec = await this.executeWithRetries(adapter, resolved.apiKey, primaryModel, input, requestId);
+          const exec = await this.executeWithRetries(adapter, resolved.apiKey, primaryModel, input, requestId, executionSignal, effectiveMaxRetries, deadlineMs);
           result = exec.response;
           totalAttempts += exec.attempts;
         } catch (err) {
@@ -381,7 +501,10 @@ export class AIProviderGateway {
           resolved.apiKey, // Same credential funding source!
           fallbackModel,
           input,
-          requestId
+          requestId,
+          executionSignal,
+          effectiveMaxRetries,
+          deadlineMs
         );
         result = fallbackExec.response;
         totalAttempts += fallbackExec.attempts;
@@ -442,10 +565,6 @@ export class AIProviderGateway {
         executedAt: new Date().toISOString()
       };
     } catch (err) {
-      if (reservationId) {
-        await this.store.releasePlatformOpenAIReservation(reservationId);
-      }
-
       const providerErr =
         err instanceof ProviderError
           ? err
@@ -457,6 +576,16 @@ export class AIProviderGateway {
               provider,
               requestId
             });
+
+      // Amendment B #5: Handle upstream timeouts conservatively for demo budgets.
+      // Do NOT release the reservation when the upstream billing outcome is ambiguous (TIMEOUT).
+      if (reservationId) {
+        if (input.budgetScope === 'public_demo' && providerErr.code === 'TIMEOUT') {
+          await this.store.commitPlatformOpenAIReservation(reservationId, reservedEstimatedCostUsd);
+        } else {
+          await this.store.releasePlatformOpenAIReservation(reservationId);
+        }
+      }
 
       const reqStatus =
         providerErr.code === 'RATE_LIMITED'
@@ -487,6 +616,8 @@ export class AIProviderGateway {
       });
 
       throw providerErr;
+    } finally {
+      if (deadlineTimer) clearTimeout(deadlineTimer);
     }
   }
 

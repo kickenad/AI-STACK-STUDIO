@@ -61,7 +61,7 @@ function classifyHttpError(
 
   const lowerMsg = upstreamMessage.toLowerCase();
 
-  if (status === 401 || status === 403) {
+  if (status === 401) {
     const isRevokedOrExpired =
       upstreamCode.includes('revoked') ||
       upstreamCode.includes('expired') ||
@@ -75,6 +75,53 @@ function classifyHttpError(
         ? 'The OpenAI API key has expired or been revoked.'
         : 'The OpenAI API key was rejected by OpenAI authentication.',
       httpStatus: 401,
+      retryable: false,
+      provider: 'openai',
+      requestId,
+      upstreamStatus: status
+    });
+  }
+
+  // Amendment D: Do NOT classify every HTTP 403 as an invalid API key.
+  // Permission / model-access / org-policy 403s must be classified as PERMISSION_DENIED
+  // so they never lock out a valid stored BYOK credential.
+  if (status === 403) {
+    const isRevokedOrExpired =
+      upstreamCode.includes('revoked') ||
+      upstreamCode.includes('expired') ||
+      lowerMsg.includes('api key has been revoked') ||
+      lowerMsg.includes('api key expired') ||
+      lowerMsg.includes('key has been deactivated');
+    if (isRevokedOrExpired) {
+      return new ProviderError({
+        code: 'EXPIRED_OR_REVOKED_KEY',
+        message: 'The OpenAI API key has expired or been revoked.',
+        httpStatus: 401,
+        retryable: false,
+        provider: 'openai',
+        requestId,
+        upstreamStatus: status
+      });
+    }
+    const isExplicitInvalidKey =
+      upstreamCode === 'invalid_api_key' ||
+      lowerMsg.includes('incorrect api key') ||
+      lowerMsg.includes('invalid api key');
+    if (isExplicitInvalidKey) {
+      return new ProviderError({
+        code: 'INVALID_API_KEY',
+        message: 'The OpenAI API key was rejected by OpenAI authentication.',
+        httpStatus: 401,
+        retryable: false,
+        provider: 'openai',
+        requestId,
+        upstreamStatus: status
+      });
+    }
+    return new ProviderError({
+      code: 'PERMISSION_DENIED',
+      message: `OpenAI permission or model-access restriction: ${upstreamMessage}`,
+      httpStatus: 403,
       retryable: false,
       provider: 'openai',
       requestId,
@@ -236,7 +283,7 @@ export class OpenAIProviderAdapter implements ProviderAdapter {
       };
     }
 
-    const timeoutMs = options.timeoutMs ?? 12_000;
+    const timeoutMs = options.timeoutMs ?? Math.min(12_000, this.defaultTimeoutMs);
     const { signal, cleanup, wasTimedOut } = linkAbortSignals(timeoutMs, options.signal);
 
     try {
@@ -253,14 +300,17 @@ export class OpenAIProviderAdapter implements ProviderAdapter {
 
       if (!resp.ok) {
         const err = classifyHttpError(resp.status, bodyText, resp.headers.get('retry-after'), requestId);
+        // P0-3 + Amendment D: Only confirmed invalid/revoked auth responses change credential validity.
+        // 403 permission restrictions, 429 rate limits, 5xx errors, and other non-auth failures are inconclusive.
+        const validationStatus =
+          err.code === 'EXPIRED_OR_REVOKED_KEY'
+            ? 'revoked'
+            : err.code === 'INVALID_API_KEY'
+              ? 'invalid'
+              : 'inconclusive';
         return {
           valid: false,
-          status:
-            err.code === 'EXPIRED_OR_REVOKED_KEY'
-              ? 'revoked'
-              : err.code === 'INVALID_API_KEY'
-                ? 'invalid'
-                : 'invalid',
+          status: validationStatus,
           checkedAt,
           latencyMs,
           requestId,
@@ -290,7 +340,7 @@ export class OpenAIProviderAdapter implements ProviderAdapter {
       if (wasTimedOut() || (err instanceof Error && err.name === 'AbortError')) {
         return {
           valid: false,
-          status: 'invalid',
+          status: 'inconclusive',
           checkedAt,
           latencyMs,
           requestId,
@@ -300,13 +350,71 @@ export class OpenAIProviderAdapter implements ProviderAdapter {
       }
       return {
         valid: false,
-        status: 'invalid',
+        status: 'inconclusive',
         checkedAt,
         latencyMs,
         requestId,
         errorCode: 'PROVIDER_UNAVAILABLE',
         errorMessage: 'Unable to reach OpenAI API for key validation.'
       };
+    } finally {
+      cleanup();
+    }
+  }
+
+  async listProjectModels(
+    apiKey: string,
+    options: { timeoutMs?: number; requestId?: string; signal?: AbortSignal } = {}
+  ): Promise<Array<{ id: string; shutdown_date?: string | null; deprecated?: boolean }>> {
+    const requestId = options.requestId ?? `req_${crypto.randomUUID()}`;
+    const timeoutMs = options.timeoutMs ?? Math.min(12_000, this.defaultTimeoutMs);
+    const { signal, cleanup, wasTimedOut } = linkAbortSignals(timeoutMs, options.signal);
+    try {
+      const resp = await this.fetchImpl(`${this.baseUrl}/models`, {
+        method: 'GET',
+        headers: {
+          Authorization: `Bearer ${apiKey.trim()}`,
+          'X-Client-Request-Id': requestId
+        },
+        signal
+      });
+      const bodyText = await resp.text();
+      if (!resp.ok) {
+        throw classifyHttpError(resp.status, bodyText, resp.headers.get('retry-after'), requestId);
+      }
+      const parsed = JSON.parse(bodyText) as {
+        data?: Array<{ id?: string; shutdown_date?: string | null; deprecated?: boolean }>;
+      };
+      if (!Array.isArray(parsed.data)) return [];
+      return parsed.data
+        .filter((m): m is { id: string; shutdown_date?: string | null; deprecated?: boolean } =>
+          Boolean(m && typeof m.id === 'string' && m.id.trim())
+        )
+        .map((m) => ({
+          id: m.id.trim(),
+          ...(m.shutdown_date !== undefined ? { shutdown_date: m.shutdown_date } : {}),
+          ...(m.deprecated !== undefined ? { deprecated: m.deprecated } : {})
+        }));
+    } catch (err) {
+      if (err instanceof ProviderError) throw err;
+      if (wasTimedOut() || (err instanceof Error && err.name === 'AbortError')) {
+        throw new ProviderError({
+          code: 'TIMEOUT',
+          message: `OpenAI model list request timed out after ${timeoutMs}ms.`,
+          httpStatus: 504,
+          retryable: true,
+          provider: 'openai',
+          requestId
+        });
+      }
+      throw new ProviderError({
+        code: 'PROVIDER_UNAVAILABLE',
+        message: 'Unable to reach OpenAI API to retrieve accessible models.',
+        httpStatus: 502,
+        retryable: true,
+        provider: 'openai',
+        requestId
+      });
     } finally {
       cleanup();
     }

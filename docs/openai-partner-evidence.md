@@ -3,8 +3,8 @@
 **Product:** AI Stack Studio (by Rajibs)
 **Live Production URL:** https://stack.rajibsai.com
 **Cloud Run Service:** `ai-stack-studio` (region `asia-southeast1`, revision `ai-stack-studio-00003-cjf`)
-**Repository Branch:** `feat/openai-integration` (`kickenad/AI-STACK-STUDIO`, `main` untouched)
-**Evidence Date:** 2026-12-20
+**Repository State:** `main` merged at `957bdb7` (`kickenad/AI-STACK-STUDIO`); P0 Cut + Amendments A–F hardening on branch `fix/openai-p0-cut` (not yet merged or deployed to Cloud Run)
+**Evidence Date:** 2026-12-21
 
 ---
 
@@ -54,15 +54,15 @@ AI Stack Studio is a live developer platform where teams can connect their own O
 
 ## 4. Automated Verification & Test Results
 
-All checks executed on branch `feat/openai-integration` (2026-12-20):
+All checks executed on branch `fix/openai-p0-cut` (2026-12-21, pre-merge blocker remediation commit off `0889856`; model registry last refreshed `2026-12-20` against OpenAI Models, Pricing & Deprecations docs):
 
 | Check / Suite | Command | Result |
 | --- | --- | --- |
 | TypeScript Type Check | `npx tsc --noEmit` | **PASS** (0 errors) |
 | Production Frontend Build | `npm run build` (`vite build`) | **PASS** (1,697 modules bundled) |
-| OpenAI Integration, Security & Gateway Suite (Phases 1–8) | `npx vitest run tests/openai-integration.test.ts` | **PASS** (9/9 test groups covering all 18 security/functional scenarios + Phase 7) |
-| Commercial Acceptance Suite | `GOOGLE_APPLICATION_CREDENTIALS=/dev/null npx vitest run tests/acceptance.test.ts` | **PASS** (6/6 tests) |
-| Cloud Run Deploy Readiness Suite | `npx vitest run tests/deploy-readiness.test.ts` | **PASS** (6/6 passed, 2 skipped) |
+| OpenAI Integration, Security & Gateway Suite (Phases 1–8 + Final Gate Suites 1–9) | `npx vitest run tests/openai-integration.test.ts` | **PASS** (18/18 tests passed, 0 failed, 0 skipped) |
+| Commercial Acceptance Suite | `GOOGLE_APPLICATION_CREDENTIALS=/dev/null npx vitest run tests/acceptance.test.ts` | **PASS** (6/6 tests passed; 2 background Firestore ADC unhandled-rejection warnings when running offline without GCP credentials) |
+| Cloud Run Deploy Readiness & Evidence Accuracy Suite (Final Gate Suites 9–10) | `npx vitest run tests/deploy-readiness.test.ts` | **PASS** (8 passed, 2 live-Postgres skipped, 0 failed) |
 
 ### 18 Security & Functional Scenarios Covered in `tests/openai-integration.test.ts`
 1. Valid OpenAI BYOK connection, model registry, validation & encrypted persistence
@@ -100,19 +100,25 @@ All checks executed on branch `feat/openai-integration` (2026-12-20):
 
 ---
 
-## 6. Known Limitations (Honest Disclosure)
+## 6. Known Limitations & Pending Owner-Gated Evidence
 
-1. **Platform-Managed OpenAI API Key Credits:** `POST /api/demo/support` reaches OpenAI's live API on `gpt-4.1-mini`, but the currently configured Secret Manager key (`openai-api-key`) returns HTTP `429 RATE_LIMITED` due to exhausted OpenAI billing credits. Funding that OpenAI account or rotating `openai-api-key` in Secret Manager to a funded key immediately enables live `200` completions with zero code changes.
-2. **Live Signed-In BYOK Smoke Test:** Automated integration tests verify the full BYOK connect/validate/test/rotate/revoke lifecycle against the Express app and envelope encryption layer; an interactive signed-in browser smoke test on `https://stack.rajibsai.com` with a funded OpenAI BYOK key should be performed once credits are available.
-3. **Branch Status:** All changes remain on `feat/openai-integration` pending explicit owner approval to merge into `main`.
+1. **Live Production `200` Support Demo Completion — PENDING:** The currently deployed Cloud Run revision (`ai-stack-studio-00003-cjf`) still runs pre-P0-cut code and Secret Manager `openai-api-key` returns HTTP `429 RATE_LIMITED` due to exhausted OpenAI billing credits.
+   - **Live Support Demo Request ID:** _PENDING — fund `openai-api-key`, provision Cloudflare Turnstile widget (currently 0 widgets in Cloudflare account) and `cloudflare-origin-verify-secret` in Secret Manager + Cloudflare edge header rule, and deploy `fix/openai-p0-cut` to `ai-stack-studio`._
+2. **Live Signed-In BYOK End-to-End Smoke Test — PENDING:** Automated tests verify the full BYOK connect/validate/test/rotate/revoke lifecycle and P0-3/Amendment D inconclusive error handling locally; interactive signed-in production verification on `https://stack.rajibsai.com` awaits owner-funded credits and deployment of `fix/openai-p0-cut`.
+   - **Live Signed-In BYOK Request ID:** _PENDING — capture after owner-approved deployment of `fix/openai-p0-cut`._
+3. **Model Registry Refresh:** Last verified refresh against official OpenAI Models, Pricing, and Deprecations docs was **2026-12-20** (`OPENAI_MODEL_REGISTRY_LAST_REFRESHED = '2026-12-20'`). Shut-down `gpt-4.1-nano` and `o4-mini` (Oct 23, 2026) and deprecated `gpt-4.1-mini`/`gpt-4o-mini` (Jan 14, 2027) are marked accordingly and excluded from active GA defaults/UI options; active defaults are `gpt-6-luna` and `gpt-6.1-terra`.
+4. **Branch & Deployment Status:** `main` is at `957bdb7`. All P0 Cut + Amendments A–F fixes live on `fix/openai-p0-cut` awaiting owner review, Turnstile setup, OpenAI key funding, and explicit deployment/merge approval.
 
 ---
 
-## 7. Completion Requirements Report
+## 7. Completion Requirements Report (Updated for P0 Cut + Amendments A–F)
 
-1. **Implemented:** Phases 0–9 fully implemented across backend (`server/providers/*`, additive migrations `001` & `002`), frontend (all 10 Phase 6 screens + Phase 7 Customer Support Demo in `src/components/OpenAIWorkspaceView.tsx`, `src/App.tsx`, `src/components/StorefrontViews.tsx`), tests, and all 6 Phase 9 documentation files + real screenshots.
-2. **Unit Tested:** Passed (`tests/openai-integration.test.ts` adapter, model registry, KMS envelope encryption, redaction, prompt-injection guard, SDK exporters; `tests/deploy-readiness.test.ts`).
-3. **Integration Tested:** Passed (`tests/openai-integration.test.ts` full Express + SQLite/AppStore HTTP lifecycle; `tests/acceptance.test.ts` 6/6 commercial acceptance tests).
-4. **Security Tested:** Passed (all 18 Phase 8 security & functional scenarios verified in `tests/openai-integration.test.ts`, including cross-tenant 403, AAD tampering rejection, secret redaction, no funding-source switch, concurrent reservations, and prompt-injection defenses).
-5. **Production Deployed:** Deployed to Cloud Run service `ai-stack-studio` (`ai-stack-studio-00003-cjf`, `asia-southeast1`) behind https://stack.rajibsai.com with Cloud SQL `ai-stack-studio-pg`, Cloud KMS `byok-credentials-kek`, Secret Manager, and Firebase Auth domain authorization.
-6. **Independently Verified:** Verified live over HTTPS (`GET /` 200, `GET /api/health` 200 on Cloud SQL PostgreSQL with 2 migrations, unauthenticated `/api/providers/openai/models` 401), visually verified via 6 headless Chrome screenshots of live https://stack.rajibsai.com on desktop (1440×900) and mobile (390×844). Live `200` completion from OpenAI awaits funded credits on `openai-api-key`.
+1. **Implemented:** Phases 0–9 plus P0 Cut + Amendments A–F on `fix/openai-p0-cut`:
+   - **P0-3 + Amendment D:** `inconclusive` validation state for `429`/`5xx`/`TIMEOUT`/network errors and `403` permission restrictions (preserving stored `connection_status`), dedicated re-validation decrypt path for `invalid` keys while keeping generation gated, and UI retry banner.
+   - **Amendment A:** Model lifecycle verification via `GET /v1/models` (`evaluateModelLifecycle` / `verifyProjectModelLifecycle`), active defaults (`gpt-6-luna` / `gpt-6.1-terra`), and CI rejection of deprecated/shut-down demo models.
+   - **P0-1 + Amendments B & C + Final Gate Rules 2–7:** Server-pinned active demo models (`gpt-6-luna` / `gpt-6.1-terra`) with missing-deprecation-metadata guard and earlier-date precedence, atomic global UTC daily demo budget in PostgreSQL/SQLite (`OPENAI_DEMO_DAILY_REQUEST_LIMIT=200`, `OPENAI_DEMO_DAILY_USD_LIMIT=1.00`, `OPENAI_DEMO_MAX_OUTPUT_TOKENS=320`) with bounded demo execution (`DEMO_MAX_EXECUTION_MS=25s` strictly shorter than `DEMO_RESERVATION_TTL_MS=90s`), fail-closed verification & conservative timeout retention, fail-closed Cloudflare ingress verification (requiring `CLOUDFLARE_ORIGIN_VERIFY_SECRET` via Secret Manager `secretKeyRef` + `X-Origin-Verify` + `CF-Connecting-IP` + `trust proxy: false`), server-side Turnstile verification with hostname, strict action, `challenge_ts` expiry, replay cache & fail-closed behavior, and bounded `SlidingWindowLimiter`.
+   - **P0-2 + Amendments E & F:** `BILLING_MAINTENANCE_MODE: "true"` preserved in `deploy/cloud-run.service.yaml`, demo endpoint decoupled via `OPENAI_DEMO_ENABLED`, CI manifest validator enforcing preparation vs. authorized post-cutover billing maintenance rules, and evidence docs synced with actual Git state.
+2. **Unit & Integration Tested:** Passed on `fix/openai-p0-cut` — `npx tsc --noEmit` (0 errors), `npm run build` (pass), `npx tsx scripts/validate-cloud-run-manifest.ts` (pass), `tests/openai-integration.test.ts` (18/18 passed), `tests/deploy-readiness.test.ts` (8 passed, 2 live-Postgres skipped), `tests/acceptance.test.ts` (6/6 passed with `GOOGLE_APPLICATION_CREDENTIALS=/dev/null`).
+3. **Security Tested:** Passed — all 18 original Phase 8 scenarios plus P0-3/Amendment D (`403` permission restriction, `429`/`503`/`TIMEOUT`/network), Amendment A (active/deprecated/shut-down/unavailable models), Amendment B (atomic daily request & USD caps, conservative timeout retention), Amendment C (Turnstile replay/hostname/fail-closed, spoofed Cloudflare IP rejection, bounded limiter), and Amendment E (manifest billing maintenance guard).
+4. **Production Deployed:** Live `ai-stack-studio` (`rev ai-stack-studio-00003-cjf`) serves commit `a5dc1f2` at https://stack.rajibsai.com. `fix/openai-p0-cut` has NOT been deployed yet (awaiting owner approval).
+5. **Independently Verified:** Live `GET /` (200), `GET /api/health` (200 on Cloud SQL PostgreSQL), unauthenticated `/api/providers/openai/models` (401), and 6 live screenshots verified on rev `00003-cjf`. Live `200` OpenAI demo and signed-in BYOK request IDs remain **pending** owner funding + approved deployment of `fix/openai-p0-cut`.

@@ -10,6 +10,7 @@ import {
   validatePoolBudgetConfig,
   type ValidatedPoolBudget
 } from '../src/db/index.ts';
+import { evaluateModelLifecycle } from '../server/providers/openaiModels.ts';
 
 export const EXPECTED_GCP_PROJECT = 'rajibs-mlb-system-svnio';
 export const EXPECTED_GCP_REGION = 'asia-southeast1';
@@ -24,6 +25,12 @@ export interface ManifestValidationOptions {
   runtimeEnv?: NodeJS.ProcessEnv;
   pool?: Pool;
   envExampleContent?: string;
+  /**
+   * Amendment E: Distinguish preparation deploys (BILLING_MAINTENANCE_MODE="true", default safe state)
+   * from authorized post-cutover deploys (BILLING_MAINTENANCE_MODE="false", requires explicit owner authorization).
+   */
+  deploymentPhase?: 'preparation' | 'post_cutover';
+  allowBillingCutover?: boolean;
 }
 
 export interface ManifestValidationResult {
@@ -207,6 +214,7 @@ export function validateCloudRunManifest(options: ManifestValidationOptions = {}
   }
 
   const envMap: Record<string, string> = {};
+  const secretKeyRefMap: Record<string, { name: string; key: string }> = {};
   const rawEnvList = Array.isArray(primaryContainer?.env)
     ? (primaryContainer.env as Array<Record<string, unknown>>)
     : [];
@@ -222,6 +230,20 @@ export function validateCloudRunManifest(options: ManifestValidationOptions = {}
       duplicateEnvKeys.push(name);
     }
     envMap[name] = item.value === undefined || item.value === null ? '' : String(item.value);
+    const valueFrom = item.valueFrom as Record<string, unknown> | undefined;
+    const secretKeyRef = valueFrom?.secretKeyRef as Record<string, unknown> | undefined;
+    if (
+      secretKeyRef &&
+      typeof secretKeyRef.name === 'string' &&
+      secretKeyRef.name.trim() &&
+      typeof secretKeyRef.key === 'string' &&
+      secretKeyRef.key.trim()
+    ) {
+      secretKeyRefMap[name] = {
+        name: secretKeyRef.name.trim(),
+        key: secretKeyRef.key.trim()
+      };
+    }
   }
   if (duplicateEnvKeys.length > 0) {
     errors.push(`DUPLICATE_ENV_VARS: Duplicate container env entries: ${duplicateEnvKeys.join(', ')}.`);
@@ -235,6 +257,50 @@ export function validateCloudRunManifest(options: ManifestValidationOptions = {}
   }
   if (envMap['NODE_ENV'] !== 'production') {
     errors.push(`NODE_ENV_INVALID: Manifest must set NODE_ENV="production" (got "${envMap['NODE_ENV'] ?? ''}").`);
+  }
+
+  // Amendment E: Protect billing maintenance setting against unapproved changes.
+  // Default deployment phase is 'preparation' (BILLING_MAINTENANCE_MODE="true").
+  // Changing BILLING_MAINTENANCE_MODE to "false" requires explicit owner cutover authorization
+  // (allowBillingCutover: true / --allow-billing-cutover / ALLOW_BILLING_CUTOVER_DEPLOY=true).
+  const billingMaint = (envMap['BILLING_MAINTENANCE_MODE'] ?? '').trim().toLowerCase();
+  const phase = options.deploymentPhase ?? 'preparation';
+  const allowCutover =
+    options.allowBillingCutover ?? (process.env.ALLOW_BILLING_CUTOVER_DEPLOY === 'true');
+
+  if (billingMaint !== 'true' && billingMaint !== 'false') {
+    errors.push(
+      `BILLING_MAINTENANCE_MODE_INVALID: Manifest must explicitly set BILLING_MAINTENANCE_MODE to "true" or "false" (got "${envMap['BILLING_MAINTENANCE_MODE'] ?? ''}").`,
+    );
+  } else if (phase === 'preparation' && billingMaint === 'false' && !allowCutover) {
+    errors.push(
+      'UNAPPROVED_BILLING_MAINTENANCE_DISABLE: Production preparation manifest must keep BILLING_MAINTENANCE_MODE="true". Pass --allow-billing-cutover (or ALLOW_BILLING_CUTOVER_DEPLOY=true) only for an owner-authorized billing cutover.'
+    );
+  } else if (phase === 'post_cutover' && billingMaint === 'true') {
+    errors.push(
+      'POST_CUTOVER_MAINTENANCE_STILL_ENABLED: Authorized post-cutover deployment must set BILLING_MAINTENANCE_MODE="false".'
+    );
+  }
+
+  // Amendment A: Reject shut-down or deprecated demo models in production manifests
+  for (const modelKey of ['OPENAI_DEMO_PRIMARY_MODEL', 'OPENAI_DEMO_FALLBACK_MODEL'] as const) {
+    const modelId = (envMap[modelKey] ?? '').trim();
+    if (modelId) {
+      const lifecycle = evaluateModelLifecycle(modelId, { allowDeprecatedException: false });
+      if (!lifecycle.ok) {
+        errors.push(`INVALID_DEMO_MODEL_${modelKey}: ${lifecycle.reason ?? `Model "${modelId}" is not active.`}`);
+      }
+    }
+  }
+
+  // Rule 6 / Amendment C: TRUST_CLOUDFLARE_PROXY="true" requires CLOUDFLARE_ORIGIN_VERIFY_SECRET via Secret Manager secretKeyRef
+  const trustCfProxy = (envMap['TRUST_CLOUDFLARE_PROXY'] ?? '').trim().toLowerCase();
+  if (trustCfProxy === 'true' || trustCfProxy === '1') {
+    if (!secretKeyRefMap['CLOUDFLARE_ORIGIN_VERIFY_SECRET']) {
+      errors.push(
+        'MISSING_CLOUDFLARE_ORIGIN_VERIFY_SECRET: Manifest sets TRUST_CLOUDFLARE_PROXY="true" without configuring CLOUDFLARE_ORIGIN_VERIFY_SECRET via Secret Manager secretKeyRef.'
+      );
+    }
   }
 
   const expectedSocketHost = `/cloudsql/${expectedCloudSqlInstance}`;
@@ -333,6 +399,9 @@ async function main() {
   const manifestFlagIdx = args.indexOf('--manifest');
   const manifestPath = manifestFlagIdx >= 0 ? args[manifestFlagIdx + 1] : undefined;
   const allowPendingSa = args.includes('--allow-pending-sa-blocker');
+  const allowBillingCutover =
+    args.includes('--allow-billing-cutover') || process.env.ALLOW_BILLING_CUTOVER_DEPLOY === 'true';
+  const deploymentPhase = args.includes('--post-cutover') ? 'post_cutover' : 'preparation';
 
   let yamlContent: string | undefined;
   const targetPath = manifestPath ?? path.resolve(process.cwd(), 'deploy/cloud-run.service.yaml');
@@ -347,7 +416,12 @@ async function main() {
     );
   }
 
-  const result = validateCloudRunManifest({ manifestPath: targetPath, yamlContent });
+  const result = validateCloudRunManifest({
+    manifestPath: targetPath,
+    yamlContent,
+    deploymentPhase,
+    allowBillingCutover
+  });
   console.log(JSON.stringify(result, null, 2));
 
   if (!result.ok) {

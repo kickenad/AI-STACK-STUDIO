@@ -4,6 +4,7 @@ import path from 'node:path';
 import type { Pool } from 'pg';
 import { afterAll, describe, expect, it } from 'vitest';
 import { validateCloudRunManifest } from '../scripts/validate-cloud-run-manifest.ts';
+import { OPENAI_MODEL_REGISTRY_LAST_REFRESHED } from '../server/providers/openaiModels.ts';
 import { createApp } from '../server.ts';
 import { setTokenVerifierForTest, type VerifiedUser } from '../server/auth.ts';
 import { reconcilePaddleCutoverWindow, type PaddleWebhookEvent } from '../server/billing.ts';
@@ -74,8 +75,7 @@ spec:
               value: production
             - name: PADDLE_ENV
               value: production
-            - name: BILLING_MAINTENANCE_MODE
-              value: "true"
+            - name: BILLING_MAINTENANCE_MODE\n              value: "true"
             - name: PG_POOL_MAX
               value: "${pgPoolMax}"
             - name: MAX_CLOUD_RUN_INSTANCES
@@ -373,5 +373,109 @@ describe.skipIf(!hasPostgres)('Phase 5 Forward-Only Rollback Compatibility & Liv
     expect(liveReport.ok).toBe(true);
     expect(liveReport.nonApplicationConnections).toBeLessThanOrEqual(5);
     expect(liveReport.excludedBackgroundWorkers).toBeGreaterThanOrEqual(1);
+  });
+
+});
+
+describe('Final Engineering Gate — Manifest Billing Maintenance & Evidence Accuracy', () => {
+  it('7. Amendment E & A: Manifest validator preserves BILLING_MAINTENANCE_MODE="true" in preparation, rejects unapproved disable, allows authorized post-cutover, and rejects deprecated/shut-down demo models', () => {
+    const prepOk = validateCloudRunManifest({ yamlContent: buildManifestYaml() });
+    expect(prepOk.ok).toBe(true);
+
+    const unapprovedDisableYaml = buildManifestYaml().replace(
+      'BILLING_MAINTENANCE_MODE\n              value: "true"',
+      'BILLING_MAINTENANCE_MODE\n              value: "false"'
+    );
+    const prepFail = validateCloudRunManifest({ yamlContent: unapprovedDisableYaml });
+    expect(prepFail.ok).toBe(false);
+    expect(prepFail.errors.join(' ')).toContain('UNAPPROVED_BILLING_MAINTENANCE_DISABLE');
+
+    const cutoverOk = validateCloudRunManifest({
+      yamlContent: unapprovedDisableYaml,
+      deploymentPhase: 'post_cutover',
+      allowBillingCutover: true
+    });
+    expect(cutoverOk.ok).toBe(true);
+
+    const cutoverStillPaused = validateCloudRunManifest({
+      yamlContent: buildManifestYaml(),
+      deploymentPhase: 'post_cutover',
+      allowBillingCutover: true
+    });
+    expect(cutoverStillPaused.ok).toBe(false);
+    expect(cutoverStillPaused.errors.join(' ')).toContain('POST_CUTOVER_MAINTENANCE_STILL_ENABLED');
+
+    const deprecatedDemoYaml = buildManifestYaml({
+      extraEnvYaml: '            - name: OPENAI_DEMO_PRIMARY_MODEL\n              value: "gpt-4.1-mini"'
+    });
+    const depModelRes = validateCloudRunManifest({ yamlContent: deprecatedDemoYaml });
+    expect(depModelRes.ok).toBe(false);
+    expect(depModelRes.errors.join(' ')).toContain('INVALID_DEMO_MODEL_OPENAI_DEMO_PRIMARY_MODEL');
+
+    const shutdownDemoYaml = buildManifestYaml({
+      extraEnvYaml: '            - name: OPENAI_DEMO_PRIMARY_MODEL\n              value: "gpt-4.1-nano"'
+    });
+    const shutModelRes = validateCloudRunManifest({ yamlContent: shutdownDemoYaml });
+    expect(shutModelRes.ok).toBe(false);
+    expect(shutModelRes.errors.join(' ')).toContain('INVALID_DEMO_MODEL_OPENAI_DEMO_PRIMARY_MODEL');
+
+    const shutdownO4MiniYaml = buildManifestYaml({
+      extraEnvYaml: '            - name: OPENAI_DEMO_FALLBACK_MODEL\n              value: "o4-mini"'
+    });
+    const shutO4Res = validateCloudRunManifest({ yamlContent: shutdownO4MiniYaml });
+    expect(shutO4Res.ok).toBe(false);
+    expect(shutO4Res.errors.join(' ')).toContain('INVALID_DEMO_MODEL_OPENAI_DEMO_FALLBACK_MODEL');
+
+    // Rule 6: TRUST_CLOUDFLARE_PROXY="true" requires CLOUDFLARE_ORIGIN_VERIFY_SECRET via secretKeyRef
+    const cfWithoutSecretYaml = buildManifestYaml({
+      extraEnvYaml: '            - name: TRUST_CLOUDFLARE_PROXY\n              value: "true"'
+    });
+    const cfWithoutSecretRes = validateCloudRunManifest({ yamlContent: cfWithoutSecretYaml });
+    expect(cfWithoutSecretRes.ok).toBe(false);
+    expect(cfWithoutSecretRes.errors.join(' ')).toContain('MISSING_CLOUDFLARE_ORIGIN_VERIFY_SECRET');
+
+    const cfWithPlaintextSecretYaml = buildManifestYaml({
+      extraEnvYaml:
+        '            - name: TRUST_CLOUDFLARE_PROXY\n              value: "true"\n            - name: CLOUDFLARE_ORIGIN_VERIFY_SECRET\n              value: "not-a-secret-ref"'
+    });
+    const cfWithPlaintextRes = validateCloudRunManifest({ yamlContent: cfWithPlaintextSecretYaml });
+    expect(cfWithPlaintextRes.ok).toBe(false);
+    expect(cfWithPlaintextRes.errors.join(' ')).toContain('MISSING_CLOUDFLARE_ORIGIN_VERIFY_SECRET');
+
+    const cfWithSecretRefYaml = buildManifestYaml({
+      extraEnvYaml:
+        '            - name: TRUST_CLOUDFLARE_PROXY\n              value: "true"\n            - name: CLOUDFLARE_ORIGIN_VERIFY_SECRET\n              valueFrom:\n                secretKeyRef:\n                  name: cloudflare-origin-verify-secret\n                  key: latest'
+    });
+    const cfWithSecretRefRes = validateCloudRunManifest({ yamlContent: cfWithSecretRefYaml });
+    expect(cfWithSecretRefRes.ok).toBe(true);
+
+    const repoManifestPath = path.resolve(process.cwd(), 'deploy/cloud-run.service.yaml');
+    const repoResult = validateCloudRunManifest({ manifestPath: repoManifestPath });
+    expect(repoResult.ok).toBe(true);
+  });
+
+  it('8. Final Gate Suite 10: Evidence documents accurately reflect git state, model refresh date, and pending live proof without fabricated IDs', () => {
+    const partnerDoc = fs.readFileSync(path.resolve(process.cwd(), 'docs/openai-partner-evidence.md'), 'utf-8');
+    const securityDoc = fs.readFileSync(path.resolve(process.cwd(), 'docs/openai-security-model.md'), 'utf-8');
+
+    // Accurate git state & undeployed branch status
+    expect(partnerDoc).toContain('957bdb7');
+    expect(partnerDoc).toContain('fix/openai-p0-cut');
+    expect(partnerDoc).toMatch(/not yet merged or deployed|has NOT been deployed yet/i);
+
+    // Model registry refresh date matches code constant
+    expect(partnerDoc).toContain(OPENAI_MODEL_REGISTRY_LAST_REFRESHED);
+
+    // Live demo and BYOK request IDs must be explicitly pending (never fabricated)
+    expect(partnerDoc).toMatch(/Live Support Demo Request ID:.*PENDING/i);
+    expect(partnerDoc).toMatch(/Live Signed-In BYOK Request ID:.*PENDING/i);
+    expect(partnerDoc).not.toMatch(/Live Support Demo Request ID:.*\b(req|resp)_[A-Za-z0-9_-]{6,}\b/);
+    expect(partnerDoc).not.toMatch(/Live Signed-In BYOK Request ID:.*\b(req|resp)_[A-Za-z0-9_-]{6,}\b/);
+
+    // Security model accurately documents Cloudflare trust boundary, Turnstile expiry/action, bounded demo timeout, and billing maintenance preservation
+    expect(securityDoc).toContain('X-Origin-Verify');
+    expect(securityDoc).toContain('challenge_ts');
+    expect(securityDoc).toContain('DEMO_RESERVATION_TTL_MS');
+    expect(securityDoc).toContain('BILLING_MAINTENANCE_MODE: "true"');
   });
 });

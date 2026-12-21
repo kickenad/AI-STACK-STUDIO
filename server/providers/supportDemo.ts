@@ -1,6 +1,6 @@
 import crypto from 'node:crypto';
 import type { AIProviderGateway } from './gateway.ts';
-import { DEFAULT_OPENAI_FALLBACK_MODEL, DEFAULT_OPENAI_MODEL } from './openaiModels.ts';
+import { getDemoModelConfig } from './openaiModels.ts';
 import { redactSecrets } from './redaction.ts';
 import { ProviderError, type CredentialMode } from './types.ts';
 
@@ -31,7 +31,7 @@ export const APPROVED_DEMO_KNOWLEDGE: readonly ApprovedKnowledgeArticle[] = [
     category: 'Resilience',
     keywords: ['failover', 'fallback', 'rate limit', '429', 'timeout', 'circuit', 'resilient', 'retry', 'outage'],
     content:
-      'The AI Provider Gateway enforces timeouts, bounded exponential backoff for transient 429/5xx failures, and a circuit breaker after repeated failures. When fallback routing is enabled, compatible models (such as gpt-4.1-mini falling back to gpt-4o-mini) handle transient outages without switching the credential funding source.'
+      'The AI Provider Gateway enforces timeouts, bounded exponential backoff for transient 429/5xx failures, and a circuit breaker after repeated failures. When fallback routing is enabled, compatible models (such as gpt-6-luna falling back to gpt-6.1-terra) handle transient outages without switching the credential funding source.'
   },
   {
     id: 'kb-plans-pricing',
@@ -101,9 +101,9 @@ export interface SupportDemoRequest {
   userId: string;
   projectId: string;
   credentialMode: CredentialMode;
-  model?: string;
-  fallbackEnabled?: boolean;
-  fallbackModel?: string;
+  maxOutputTokens?: number;
+  dailyRequestLimit?: number;
+  dailyUsdLimit?: number;
   billingEnv: 'sandbox' | 'production';
   requestId?: string;
 }
@@ -129,6 +129,41 @@ export interface SupportDemoResponse {
     };
     estimatedCostUsd: number;
     executedAt: string;
+  };
+}
+
+/**
+ * Rule 5: Explicit bounded demo execution constants.
+ * Reservation TTL (90s) is strictly greater than max total demo execution time (25s)
+ * so reservation expiry can never occur before request completion and reconciliation.
+ */
+export const DEMO_MAX_EXECUTION_MS = 25_000;
+export const DEMO_ATTEMPT_TIMEOUT_MS = 12_000;
+export const DEMO_MAX_RETRIES = 1;
+export const DEMO_RESERVATION_TTL_MS = 90_000;
+
+export function getDemoExecutionBounds(env: NodeJS.ProcessEnv = process.env): {
+  maxExecutionMs: number;
+  attemptTimeoutMs: number;
+  maxRetries: number;
+  reservationTtlMs: number;
+} {
+  const rawMaxExec = Number(env.OPENAI_DEMO_MAX_EXECUTION_MS);
+  const maxExecutionMs =
+    Number.isFinite(rawMaxExec) && rawMaxExec >= 100 && rawMaxExec <= DEMO_MAX_EXECUTION_MS
+      ? Math.floor(rawMaxExec)
+      : DEMO_MAX_EXECUTION_MS;
+  const rawAttempt = Number(env.OPENAI_DEMO_ATTEMPT_TIMEOUT_MS);
+  const attemptTimeoutMs =
+    Number.isFinite(rawAttempt) && rawAttempt >= 50 && rawAttempt <= maxExecutionMs
+      ? Math.floor(rawAttempt)
+      : Math.min(DEMO_ATTEMPT_TIMEOUT_MS, maxExecutionMs);
+  const reservationTtlMs = Math.max(DEMO_RESERVATION_TTL_MS, maxExecutionMs + 30_000);
+  return {
+    maxExecutionMs,
+    attemptTimeoutMs,
+    maxRetries: DEMO_MAX_RETRIES,
+    reservationTtlMs
   };
 }
 
@@ -188,23 +223,41 @@ export async function runCustomerSupportDemo(
       : ''
   ].join('\n');
 
+  // P0-1 + Amendment A: Always pin models from server env config — never accept caller model overrides.
+  const pinnedModels = getDemoModelConfig();
+  const maxOutputTokens = Math.min(1024, Math.max(32, input.maxOutputTokens ?? 320));
+
   const result = await gateway.generate({
     tenantId: input.tenantId,
     userId: input.userId,
     projectId: input.projectId,
     provider: 'openai',
     credentialMode: input.credentialMode,
-    model: input.model || DEFAULT_OPENAI_MODEL,
-    fallbackEnabled: input.fallbackEnabled ?? true,
-    fallbackModel: input.fallbackModel || DEFAULT_OPENAI_FALLBACK_MODEL,
+    model: pinnedModels.primaryModel,
+    fallbackEnabled: pinnedModels.fallbackEnabled,
+    fallbackModel: pinnedModels.fallbackModel,
     systemPrompt,
     prompt: userPayload,
-    maxOutputTokens: 320,
+    maxOutputTokens,
     temperature: 0.2,
     billingEnv: input.billingEnv,
     requestId,
-    // For unauthenticated public visitor demo, skip user-plan DB reservation (protected by IP rate limiter + maxOutputTokens)
-    skipPlatformQuota: input.userId === 'public-demo-visitor'
+    // Rule 5: Bounded demo execution time strictly shorter than reservation TTL
+    ...(() => {
+      const bounds = getDemoExecutionBounds();
+      return {
+        timeoutMs: bounds.attemptTimeoutMs,
+        maxExecutionMs: bounds.maxExecutionMs,
+        maxRetries: bounds.maxRetries,
+        reservationTtlMs: bounds.reservationTtlMs
+      };
+    })(),
+    // Amendment B: Always enforce atomic global UTC daily demo budget (no bypass for public or signed-in visitors)
+    budgetScope: 'public_demo',
+    demoLimits: {
+      dailyRequestLimit: input.dailyRequestLimit ?? 200,
+      dailyUsdLimit: input.dailyUsdLimit ?? 1.0
+    }
   });
 
   return {
