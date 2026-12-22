@@ -36,6 +36,7 @@ function buildManifestYaml(overrides: {
   maxInstances?: string;
   appBudget?: string;
   cloudSqlInstance?: string;
+  sqlUser?: string;
   extraEnvYaml?: string;
 } = {}): string {
   const sa = overrides.serviceAccountName ?? 'ai-stack-runtime@rajibs-mlb-system-svnio.iam.gserviceaccount.com';
@@ -84,6 +85,8 @@ spec:
               value: "${appBudget}"
             - name: SQL_HOST
               value: /cloudsql/${sqlInstance}
+            - name: SQL_USER
+              value: ${overrides.sqlUser ?? 'ai_stack_app'}
 ${overrides.extraEnvYaml ?? ''}
       volumes:
         - name: cloudsql
@@ -448,6 +451,11 @@ describe('Final Engineering Gate — Manifest Billing Maintenance & Evidence Acc
     });
     const cfWithSecretRefRes = validateCloudRunManifest({ yamlContent: cfWithSecretRefYaml });
     expect(cfWithSecretRefRes.ok).toBe(true);
+
+    const badSqlUserYaml = buildManifestYaml({ sqlUser: 'unrecognized_db_role' });
+    const badSqlUserRes = validateCloudRunManifest({ yamlContent: badSqlUserYaml });
+    expect(badSqlUserRes.ok).toBe(false);
+    expect(badSqlUserRes.errors.join(' ')).toContain('SQL_USER_MONITOR_MISMATCH');
 
     const repoManifestPath = path.resolve(process.cwd(), 'deploy/cloud-run.service.yaml');
     const repoResult = validateCloudRunManifest({ manifestPath: repoManifestPath });

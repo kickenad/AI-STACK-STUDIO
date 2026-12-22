@@ -2048,15 +2048,15 @@ export class PostgresStore implements AppStore {
       const params: unknown[] = [tenantId];
       if (options.projectId) {
         params.push(options.projectId);
-        clauses.push(`project_id = ${params.length}`);
+        clauses.push(`project_id = $${params.length}`);
       }
       if (options.credentialMode) {
         params.push(options.credentialMode);
-        clauses.push(`credential_mode = ${params.length}`);
+        clauses.push(`credential_mode = $${params.length}`);
       }
       params.push(limit);
       const res = await pool.query<ProviderUsageEventRow>(
-        `SELECT * FROM provider_usage_events WHERE ${clauses.join(' AND ')} ORDER BY created_at DESC LIMIT ${params.length}`,
+        `SELECT * FROM provider_usage_events WHERE ${clauses.join(' AND ')} ORDER BY created_at DESC LIMIT $${params.length}`,
         params
       );
       return res.rows;

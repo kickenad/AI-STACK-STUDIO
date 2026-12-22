@@ -161,7 +161,10 @@ export default function App() {
   // Global search
   const [globalQuery, setGlobalQuery] = useState('');
   const [searchFocused, setSearchFocused] = useState(false);
+  const [mobileSearchOpen, setMobileSearchOpen] = useState(false);
   const searchInputRef = useRef<HTMLInputElement>(null);
+  const mobileSearchInputRef = useRef<HTMLInputElement>(null);
+  const mobileCloseBtnRef = useRef<HTMLButtonElement>(null);
 
   // Auth
   const [authReady, setAuthReady] = useState(false);
@@ -214,21 +217,41 @@ export default function App() {
     window.localStorage.setItem('ai-stack-theme', theme);
   }, [theme]);
 
-  // Global Cmd/Ctrl+K shortcut
+  // Global Cmd/Ctrl+K shortcut and Escape handling
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
         e.preventDefault();
-        searchInputRef.current?.focus();
+        if (window.innerWidth < 640) {
+          setMobileSearchOpen(true);
+          setSearchFocused(true);
+          requestAnimationFrame(() => mobileSearchInputRef.current?.focus());
+        } else {
+          searchInputRef.current?.focus();
+        }
       } else if (e.key === 'Escape') {
         setSearchFocused(false);
+        setMobileSearchOpen(false);
+        setMobileNavOpen(false);
         setAccountMenuOpen(false);
         searchInputRef.current?.blur();
+        mobileSearchInputRef.current?.blur();
       }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
   }, []);
+
+  // Lock body scroll and move focus when mobile drawer opens
+  useEffect(() => {
+    if (!mobileNavOpen) return;
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    requestAnimationFrame(() => mobileCloseBtnRef.current?.focus());
+    return () => {
+      document.body.style.overflow = prevOverflow;
+    };
+  }, [mobileNavOpen]);
 
   const loadPublicData = useCallback(async () => {
     try {
@@ -374,6 +397,7 @@ export default function App() {
   const navigate = (nextRoute: AppRoute) => {
     setRoute(nextRoute);
     setMobileNavOpen(false);
+    setMobileSearchOpen(false);
     setSearchFocused(false);
     setAccountMenuOpen(false);
   };
@@ -426,7 +450,7 @@ export default function App() {
             type="button"
             onClick={() => navigate(item.id)}
             title={sidebarCollapsed ? item.label : undefined}
-            className={`relative w-full flex items-center gap-3 px-3 py-2 text-[13px] font-medium rounded-lg transition-colors whitespace-nowrap ${
+            className={`relative w-full flex items-center gap-3 px-3 py-2.5 lg:py-2 min-h-[44px] lg:min-h-0 text-[13px] font-medium rounded-lg transition-colors whitespace-nowrap ${
               active
                 ? 'bg-indigo-50 dark:bg-indigo-500/15 text-indigo-700 dark:text-indigo-300'
                 : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100 hover:bg-slate-100/80 dark:hover:bg-white/5'
@@ -462,11 +486,12 @@ export default function App() {
 
       {/* Persistent Left Sidebar */}
       <aside
-        className={`fixed lg:sticky top-0 left-0 z-50 h-screen shrink-0 bg-white dark:bg-[#14171D] border-r border-slate-200 dark:border-[#242934] flex flex-col justify-between transition-[width,transform] duration-200 ${
+        aria-label="Primary navigation"
+        className={`fixed lg:sticky top-0 left-0 z-50 h-dvh shrink-0 bg-white dark:bg-[#14171D] border-r border-slate-200 dark:border-[#242934] flex flex-col justify-between transition-[width,transform] duration-200 ${
           sidebarCollapsed ? 'lg:w-[72px]' : 'lg:w-[252px]'
         } w-[252px] ${mobileNavOpen ? 'translate-x-0' : '-translate-x-full lg:translate-x-0'}`}
       >
-        <div className="flex flex-col flex-1 overflow-y-auto">
+        <div className="flex flex-col flex-1 overflow-y-auto overscroll-contain">
           <div className="h-14 px-4 border-b border-slate-200/80 dark:border-[#242934] flex items-center justify-between gap-2 shrink-0">
             <button
               type="button"
@@ -493,9 +518,10 @@ export default function App() {
             </button>
 
             <button
+              ref={mobileCloseBtnRef}
               type="button"
               onClick={() => setMobileNavOpen(false)}
-              className="lg:hidden p-1.5 text-slate-500 hover:text-slate-900 dark:hover:text-white"
+              className="lg:hidden size-11 -mr-1.5 inline-flex items-center justify-center rounded-lg text-slate-500 hover:text-slate-900 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-white/5 shrink-0"
               aria-label="Close navigation"
             >
               <X className="w-4 h-4" />
@@ -511,7 +537,7 @@ export default function App() {
         </div>
 
         {/* Sidebar Footer Account / Auth */}
-        <div className="p-3 border-t border-slate-200/80 dark:border-[#242934] shrink-0">
+        <div className="p-3 pb-[calc(0.75rem+env(safe-area-inset-bottom))] border-t border-slate-200/80 dark:border-[#242934] shrink-0">
           {user ? (
             <div className="space-y-2">
               <button
@@ -572,18 +598,39 @@ export default function App() {
 
       {/* Main Content Column */}
       <div className="flex-1 min-w-0 flex flex-col">
-        <header className="h-14 sticky top-0 z-30 bg-white/95 dark:bg-[#14171D]/95 backdrop-blur-xs border-b border-slate-200 dark:border-[#242934] px-4 lg:px-8 flex items-center justify-between gap-4">
-          <div className="flex items-center gap-3 flex-1 min-w-0">
+        <header className="min-h-14 pt-[env(safe-area-inset-top)] sticky top-0 z-30 bg-white/95 dark:bg-[#14171D]/95 backdrop-blur-xs border-b border-slate-200 dark:border-[#242934] px-3 sm:px-4 lg:px-8 flex items-center justify-between gap-2 sm:gap-4">
+          <div className="flex items-center gap-2 sm:gap-3 flex-1 min-w-0">
             <button
               type="button"
               onClick={() => setMobileNavOpen(true)}
-              className="lg:hidden p-2 rounded-lg border border-slate-200 dark:border-[#262B36] text-slate-600 dark:text-slate-300"
+              className="lg:hidden size-11 inline-flex items-center justify-center rounded-lg border border-slate-200 dark:border-[#262B36] text-slate-600 dark:text-slate-300 shrink-0"
               aria-label="Open navigation"
             >
               <Menu className="w-4 h-4" />
             </button>
 
-            <div className="relative flex-1 max-w-md">
+            <button
+              type="button"
+              onClick={() => {
+                setMobileSearchOpen((open) => {
+                  const next = !open;
+                  if (next) {
+                    setSearchFocused(true);
+                    requestAnimationFrame(() => mobileSearchInputRef.current?.focus());
+                  } else {
+                    setSearchFocused(false);
+                  }
+                  return next;
+                });
+              }}
+              className="sm:hidden size-11 inline-flex items-center justify-center rounded-lg border border-slate-200 dark:border-[#262B36] text-slate-600 dark:text-slate-300 shrink-0"
+              aria-label="Search providers, models, and views"
+              aria-expanded={mobileSearchOpen}
+            >
+              <Search className="w-4 h-4" />
+            </button>
+
+            <div className="hidden sm:block relative flex-1 max-w-md min-w-0">
               <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
               <input
                 ref={searchInputRef}
@@ -598,7 +645,7 @@ export default function App() {
                 placeholder="Search providers, models, views..."
                 className="w-full h-9 pl-9 pr-12 text-xs bg-slate-50 dark:bg-[#1A1E26] border border-slate-200 dark:border-[#282E3A] rounded-lg text-slate-900 dark:text-slate-100 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-indigo-600/30 focus:border-indigo-600"
               />
-              <kbd className="hidden sm:inline-flex items-center px-1.5 py-0.5 text-[10px] font-mono text-slate-400 border border-slate-200 dark:border-[#2C3340] rounded bg-white dark:bg-[#14171D] absolute right-2 top-1/2 -translate-y-1/2 pointer-events-none">
+              <kbd className="hidden sm:inline-flex items-center px-1.5 py-0.5 text-[11px] font-mono text-slate-400 border border-slate-200 dark:border-[#2C3340] rounded bg-white dark:bg-[#14171D] absolute right-2 top-1/2 -translate-y-1/2 pointer-events-none">
                 ⌘K
               </kbd>
 
@@ -662,21 +709,22 @@ export default function App() {
           </div>
 
           {/* Right Header Controls */}
-          <div className="flex items-center gap-2 shrink-0">
+          <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
             <button
               type="button"
               onClick={() => {
                 setOpenaiScreen('connections');
                 navigate('openai');
               }}
-              className={`inline-flex items-center gap-1.5 h-9 px-2.5 sm:px-3 text-xs font-semibold rounded-lg border transition-colors whitespace-nowrap ${
+              aria-label="OpenAI Workspace"
+              className={`inline-flex items-center justify-center gap-1.5 size-11 sm:size-auto sm:h-9 sm:px-3 text-xs font-semibold rounded-lg border transition-colors whitespace-nowrap ${
                 route === 'openai' && openaiScreen !== 'demo'
                   ? 'bg-indigo-600 text-white border-indigo-600'
                   : 'bg-indigo-50 dark:bg-indigo-950/50 text-indigo-700 dark:text-indigo-300 border-indigo-200 dark:border-indigo-800/60 hover:bg-indigo-100 dark:hover:bg-indigo-900/50'
               }`}
             >
-              <Sparkles className="w-3.5 h-3.5" />
-              <span>OpenAI</span>
+              <Sparkles className="w-4 h-4 sm:w-3.5 sm:h-3.5" />
+              <span className="hidden sm:inline">OpenAI</span>
             </button>
             <button
               type="button"
@@ -695,7 +743,8 @@ export default function App() {
             <button
               type="button"
               onClick={() => setTheme((t) => (t === 'light' ? 'dark' : 'light'))}
-              className="inline-flex items-center gap-1.5 h-9 px-3 text-xs font-medium text-slate-700 dark:text-slate-200 bg-white dark:bg-[#1A1E26] border border-slate-200 dark:border-[#282E3A] rounded-lg hover:bg-slate-50 dark:hover:bg-white/5 transition-colors whitespace-nowrap"
+              aria-label={theme === 'light' ? 'Switch to dark theme' : 'Switch to light theme'}
+              className="inline-flex items-center justify-center gap-1.5 size-11 sm:size-auto sm:h-9 sm:px-3 text-xs font-medium text-slate-700 dark:text-slate-200 bg-white dark:bg-[#1A1E26] border border-slate-200 dark:border-[#282E3A] rounded-lg hover:bg-slate-50 dark:hover:bg-white/5 transition-colors whitespace-nowrap"
               title="Switch appearance theme"
             >
               {theme === 'light' ? (
@@ -713,24 +762,25 @@ export default function App() {
                 <button
                   type="button"
                   onClick={() => setAccountMenuOpen((o) => !o)}
-                  className="inline-flex items-center gap-2 h-9 px-2.5 text-xs font-medium text-slate-800 dark:text-slate-100 bg-white dark:bg-[#1A1E26] border border-slate-200 dark:border-[#282E3A] rounded-lg hover:border-indigo-400 transition-colors whitespace-nowrap"
+                  aria-label="Account menu"
+                  className="inline-flex items-center justify-center gap-2 size-11 sm:size-auto sm:h-9 sm:px-2.5 text-xs font-medium text-slate-800 dark:text-slate-100 bg-white dark:bg-[#1A1E26] border border-slate-200 dark:border-[#282E3A] rounded-lg hover:border-indigo-400 transition-colors whitespace-nowrap"
                 >
                   {user.photoURL ? (
                     <img
                       src={user.photoURL}
                       alt={user.displayName || 'Account'}
                       referrerPolicy="no-referrer"
-                      className="w-5 h-5 rounded object-cover"
+                      className="w-6 h-6 sm:w-5 sm:h-5 rounded object-cover"
                     />
                   ) : (
-                    <span className="w-5 h-5 rounded bg-indigo-600 text-white text-[10px] font-bold flex items-center justify-center">
+                    <span className="w-6 h-6 sm:w-5 sm:h-5 rounded bg-indigo-600 text-white text-xs sm:text-[11px] font-bold flex items-center justify-center">
                       {userInitials}
                     </span>
                   )}
                   <span className="hidden sm:inline max-w-[130px] truncate">
                     {user.displayName || user.email?.split('@')[0]}
                   </span>
-                  <ChevronDown className="w-3.5 h-3.5 text-slate-400" />
+                  <ChevronDown className="hidden sm:block w-3.5 h-3.5 text-slate-400" />
                 </button>
 
                 {accountMenuOpen && (
@@ -793,17 +843,104 @@ export default function App() {
                 type="button"
                 disabled={signingIn}
                 onClick={handleSignIn}
-                className="inline-flex items-center gap-2 h-9 px-3.5 text-xs font-semibold text-slate-800 dark:text-white bg-white dark:bg-[#1A1E26] border border-slate-300 dark:border-[#2F3748] hover:bg-slate-50 dark:hover:bg-[#252B37] rounded-lg transition-colors whitespace-nowrap shadow-xs"
+                aria-label="Sign in with Google"
+                className="inline-flex items-center justify-center gap-2 size-11 sm:size-auto sm:h-9 sm:px-3.5 text-xs font-semibold text-slate-800 dark:text-white bg-white dark:bg-[#1A1E26] border border-slate-300 dark:border-[#2F3748] hover:bg-slate-50 dark:hover:bg-[#252B37] rounded-lg transition-colors whitespace-nowrap shadow-xs"
               >
-                <GoogleMark className="w-3.5 h-3.5" />
-                <span>{signingIn ? 'Signing in...' : 'Sign in with Google'}</span>
+                <GoogleMark className="w-4 h-4 sm:w-3.5 sm:h-3.5" />
+                <span className="hidden sm:inline">{signingIn ? 'Signing in...' : 'Sign in with Google'}</span>
               </button>
             )}
           </div>
         </header>
 
+        {/* Mobile Expandable Search Overlay (<sm) */}
+        {mobileSearchOpen && (
+          <div className="sm:hidden fixed inset-x-0 top-14 z-40 bg-white dark:bg-[#14171D] border-b border-slate-200 dark:border-[#242934] p-3 shadow-lg">
+            <div className="relative flex items-center gap-2">
+              <div className="relative flex-1 min-w-0">
+                <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                <input
+                  ref={mobileSearchInputRef}
+                  type="text"
+                  value={globalQuery}
+                  onFocus={() => setSearchFocused(true)}
+                  onChange={(e) => {
+                    setGlobalQuery(e.target.value);
+                    setSearchFocused(true);
+                  }}
+                  placeholder="Search providers, models, views..."
+                  aria-label="Search providers, models, views"
+                  className="w-full h-11 pl-9 pr-3 text-base bg-slate-50 dark:bg-[#1A1E26] border border-slate-200 dark:border-[#282E3A] rounded-lg text-slate-900 dark:text-slate-100 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-indigo-600/30 focus:border-indigo-600"
+                />
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  setMobileSearchOpen(false);
+                  setSearchFocused(false);
+                }}
+                aria-label="Close search"
+                className="size-11 inline-flex items-center justify-center rounded-lg border border-slate-200 dark:border-[#282E3A] text-slate-600 dark:text-slate-300 shrink-0"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="mt-2 max-h-[60dvh] overflow-y-auto overscroll-contain bg-white dark:bg-[#191D25] border border-slate-200 dark:border-[#282E3A] rounded-xl">
+              <div className="p-2 space-y-1">
+                <div className="px-2 py-1 text-xs font-semibold text-slate-500">Providers</div>
+                {searchResults.providers.length === 0 ? (
+                  <div className="px-2 py-2 text-xs text-slate-500">No matching providers</div>
+                ) : (
+                  searchResults.providers.map((p) => (
+                    <button
+                      key={p.id}
+                      type="button"
+                      onClick={() => {
+                        setSelectedProviderId(p.id);
+                        setGlobalQuery('');
+                        navigate('directory');
+                      }}
+                      className="w-full min-h-[44px] flex items-center justify-between gap-2 px-2.5 py-2 rounded-lg hover:bg-slate-100 dark:hover:bg-white/5 text-left"
+                    >
+                      <div className="flex items-center gap-2.5 min-w-0">
+                        <ProviderBrandTile providerId={p.id} name={p.name} size="sm" />
+                        <div className="min-w-0">
+                          <div className="text-xs font-medium text-slate-900 dark:text-slate-100 truncate">
+                            {p.name}
+                          </div>
+                          <div className="text-xs font-mono text-slate-500 truncate">{p.featuredModels[0]}</div>
+                        </div>
+                      </div>
+                      <span className="text-xs text-slate-500 shrink-0">{p.tierCategory}</span>
+                    </button>
+                  ))
+                )}
+
+                <div className="px-2 pt-2 pb-1 text-xs font-semibold text-slate-500 border-t border-slate-100 dark:border-[#242934]">
+                  Jump to View
+                </div>
+                {searchResults.routes.map((r) => (
+                  <button
+                    key={r.id}
+                    type="button"
+                    onClick={() => {
+                      setGlobalQuery('');
+                      navigate(r.id);
+                    }}
+                    className="w-full min-h-[44px] flex items-center justify-between gap-2 px-2.5 py-2 rounded-lg hover:bg-slate-100 dark:hover:bg-white/5 text-xs text-slate-700 dark:text-slate-300 text-left"
+                  >
+                    <span className="min-w-0 truncate">{r.label}</span>
+                    <span className="text-xs text-indigo-600 dark:text-indigo-400 shrink-0">Open</span>
+                  </button>
+                ))}
+              </div>
+            </div>
+          </div>
+        )}
+
         {authError && (
-          <div className="bg-red-50 dark:bg-red-950/50 border-b border-red-200 dark:border-red-900/60 px-6 py-2.5 text-xs text-red-900 dark:text-red-200 flex items-center justify-between gap-4">
+          <div className="bg-red-50 dark:bg-red-950/50 border-b border-red-200 dark:border-red-900/60 px-4 sm:px-6 py-2.5 text-xs text-red-900 dark:text-red-200 flex items-center justify-between gap-4">
             <span>Sign-in notice: {authError}</span>
             <button type="button" onClick={() => setAuthError(null)} className="underline shrink-0">
               Dismiss
@@ -812,7 +949,7 @@ export default function App() {
         )}
 
         {/* Active View Viewport */}
-        <main className="flex-1 p-5 lg:p-8 max-w-[1440px] w-full mx-auto">
+        <main className="flex-1 min-w-0 w-full max-w-[1440px] mx-auto px-4 py-5 sm:px-6 lg:px-8 lg:py-8 overflow-x-clip">
           {(['overview', 'pricing', 'docs', 'status', 'legal'] as const).includes(
             route as 'overview' | 'pricing' | 'docs' | 'status' | 'legal'
           ) && (
@@ -990,18 +1127,18 @@ export default function App() {
         </main>
 
         {/* Quiet Workspace Footer */}
-        <footer className="border-t border-slate-200 dark:border-[#242934] bg-white dark:bg-[#14171D] px-6 lg:px-8 py-4 text-xs text-slate-500 dark:text-slate-400 flex flex-col sm:flex-row items-center justify-between gap-3">
-          <div>
+        <footer className="border-t border-slate-200 dark:border-[#242934] bg-white dark:bg-[#14171D] px-4 sm:px-6 lg:px-8 py-4 pb-[calc(1rem+env(safe-area-inset-bottom))] text-xs text-slate-500 dark:text-slate-400 flex flex-col sm:flex-row items-center justify-between gap-3">
+          <div className="text-center sm:text-left">
             RAJIB&apos;S AI STACK · Multi-Provider Free AI Infrastructure Workspace
           </div>
-          <div className="flex items-center gap-5">
-            <button type="button" onClick={() => navigate('pricing')} className="hover:text-slate-900 dark:hover:text-white">
+          <div className="flex flex-wrap items-center justify-center gap-x-5 gap-y-1">
+            <button type="button" onClick={() => navigate('pricing')} className="min-h-[44px] sm:min-h-0 inline-flex items-center hover:text-slate-900 dark:hover:text-white">
               Pricing
             </button>
-            <button type="button" onClick={() => navigate('legal')} className="hover:text-slate-900 dark:hover:text-white">
+            <button type="button" onClick={() => navigate('legal')} className="min-h-[44px] sm:min-h-0 inline-flex items-center hover:text-slate-900 dark:hover:text-white">
               Terms, Privacy &amp; Refunds
             </button>
-            <button type="button" onClick={() => navigate('status')} className="hover:text-slate-900 dark:hover:text-white">
+            <button type="button" onClick={() => navigate('status')} className="min-h-[44px] sm:min-h-0 inline-flex items-center hover:text-slate-900 dark:hover:text-white">
               System Status
             </button>
           </div>

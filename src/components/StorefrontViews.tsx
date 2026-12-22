@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import {
   Activity,
   ArrowRight,
@@ -26,6 +26,12 @@ export interface HealthSnapshot {
   timestamp: string;
   geminiConfigured: boolean;
   paddleConfigured: boolean;
+  billing?: {
+    maintenanceMode: boolean;
+    paddleEnv: 'sandbox' | 'production';
+    paddleConfigured: boolean;
+    checkoutConfigured?: boolean;
+  };
   catalogCount: number;
   verifiedEndpointsCount: number;
   storage?: {
@@ -103,6 +109,7 @@ export function StorefrontViews({
   const [routeScenario, setRouteScenario] = useState<'healthy' | 'failover' | 'reasoning'>('failover');
   const [snippetTab, setSnippetTab] = useState<'python-rotator' | 'env-template' | 'cursor'>('python-rotator');
   const [dailyReqsSlider, setDailyReqsSlider] = useState<number>(2500);
+  const savingsSliderRef = useRef<HTMLInputElement>(null);
   const [activeLayerPreview, setActiveLayerPreview] = useState<'all' | 'routing' | 'providers'>('all');
 
   const overviewStats = useMemo(() => {
@@ -212,11 +219,11 @@ export function StorefrontViews({
                 Relying on a single free AI key stalls your product the moment rate limits spike, while paid frontier endpoints burn budget before launch. RAJIB&apos;S AI STACK turns {overviewStats.activeCount} verified free gateways into an automatic failover chain—complete with live endpoint probes, ready-to-paste SDK code, and editable architecture diagrams.
               </p>
 
-              <div className="mt-6 flex flex-wrap items-center gap-3">
+              <div className="mt-6 flex flex-col sm:flex-row sm:flex-wrap sm:items-center gap-3">
                 <button
                   type="button"
                   onClick={() => onEnterWorkspace('builder')}
-                  className="inline-flex items-center gap-2 px-5 py-2.5 text-sm font-semibold text-white bg-indigo-600 hover:bg-indigo-700 rounded-xl transition-transform duration-150 active:scale-[0.98] whitespace-nowrap"
+                  className="w-full sm:w-auto min-h-[48px] sm:min-h-[44px] inline-flex items-center justify-center gap-2 px-5 py-2.5 text-sm font-semibold text-white bg-indigo-600 hover:bg-indigo-700 rounded-xl transition-transform duration-150 active:scale-[0.98] whitespace-nowrap"
                 >
                   Build Your Free Stack
                   <ArrowRight className="w-4 h-4" />
@@ -224,7 +231,7 @@ export function StorefrontViews({
                 <button
                   type="button"
                   onClick={() => onEnterWorkspace('openai')}
-                  className="inline-flex items-center gap-2 px-4 py-2.5 text-sm font-semibold text-emerald-700 dark:text-emerald-300 bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800/60 rounded-xl hover:bg-emerald-100 dark:hover:bg-emerald-900/40 transition-colors whitespace-nowrap"
+                  className="w-full sm:w-auto min-h-[48px] sm:min-h-[44px] inline-flex items-center justify-center gap-2 px-4 py-2.5 text-sm font-semibold text-emerald-700 dark:text-emerald-300 bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800/60 rounded-xl hover:bg-emerald-100 dark:hover:bg-emerald-900/40 transition-colors whitespace-nowrap"
                 >
                   OpenAI Workspace (BYOK)
                   <ArrowRight className="w-4 h-4" />
@@ -232,23 +239,23 @@ export function StorefrontViews({
                 <button
                   type="button"
                   onClick={() => onEnterWorkspace('openai-demo')}
-                  className="inline-flex items-center gap-2 px-4 py-2.5 text-sm font-medium text-indigo-700 dark:text-indigo-300 bg-indigo-50 dark:bg-indigo-950/40 border border-indigo-200 dark:border-indigo-800/60 rounded-xl hover:bg-indigo-100 dark:hover:bg-indigo-900/40 transition-colors whitespace-nowrap"
+                  className="w-full sm:w-auto min-h-[48px] sm:min-h-[44px] inline-flex items-center justify-center gap-2 px-4 py-2.5 text-sm font-medium text-indigo-700 dark:text-indigo-300 bg-indigo-50 dark:bg-indigo-950/40 border border-indigo-200 dark:border-indigo-800/60 rounded-xl hover:bg-indigo-100 dark:hover:bg-indigo-900/40 transition-colors whitespace-nowrap"
                 >
                   Live Support Demo
                 </button>
                 <button
                   type="button"
                   onClick={() => onEnterWorkspace('directory')}
-                  className="inline-flex items-center gap-2 px-4 py-2.5 text-sm font-medium text-slate-700 dark:text-slate-200 bg-white dark:bg-[#16191F] border border-slate-200 dark:border-[#262B36] rounded-xl hover:bg-slate-50 dark:hover:bg-white/5 transition-colors whitespace-nowrap"
+                  className="w-full sm:w-auto min-h-[44px] inline-flex items-center justify-center gap-1.5 px-3 py-2 text-sm font-medium text-slate-600 dark:text-slate-300 hover:text-indigo-600 dark:hover:text-indigo-400 underline-offset-4 hover:underline transition-colors whitespace-nowrap"
                 >
-                  Explore {overviewStats.activeCount} Gateways
+                  Explore {overviewStats.activeCount} Gateways →
                 </button>
               </div>
             </div>
 
             {/* Adjacent Quantitative Proof Strip */}
-            <div className="mt-8 pt-6 border-t border-slate-200 dark:border-[#242934] grid grid-cols-3 gap-4 tabular-nums">
-              <div>
+            <div className="mt-8 pt-6 border-t border-slate-200 dark:border-[#242934] grid grid-cols-2 gap-x-4 gap-y-5 sm:grid-cols-3 tabular-nums">
+              <div className="min-w-0">
                 <div className="text-2xl font-bold font-display text-slate-900 dark:text-white">
                   {overviewStats.activeCount}
                 </div>
@@ -256,7 +263,7 @@ export function StorefrontViews({
                   Active free gateways
                 </div>
               </div>
-              <div>
+              <div className="min-w-0">
                 <div className="text-2xl font-bold font-display text-slate-900 dark:text-white">
                   {overviewStats.totalRpd.toLocaleString()}
                 </div>
@@ -264,13 +271,28 @@ export function StorefrontViews({
                   Daily free requests
                 </div>
               </div>
-              <div>
+              <div className="col-span-2 sm:col-span-1 min-w-0">
                 <div className="text-2xl font-bold font-display text-emerald-600 dark:text-emerald-400">
-                  ${overviewStats.frontierCost.toFixed(0)}/mo
+                  ~${overviewStats.frontierCost.toLocaleString('en-US', { maximumFractionDigits: 0 })}/mo
                 </div>
                 <div className="text-xs text-slate-500 dark:text-slate-400">
-                  Saved vs frontier API
+                  Est. frontier-API spend avoided at {dailyReqsSlider.toLocaleString()} req/day
                 </div>
+                <a
+                  href="#savings-calculator"
+                  onClick={(e) => {
+                    e.preventDefault();
+                    const el = document.getElementById('savings-calculator');
+                    if (el) {
+                      const reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+                      el.scrollIntoView({ behavior: reduce ? 'auto' : 'smooth', block: 'start' });
+                      setTimeout(() => savingsSliderRef.current?.focus({ preventScroll: true }), reduce ? 0 : 350);
+                    }
+                  }}
+                  className="mt-1 inline-flex min-h-[44px] sm:min-h-0 items-center text-xs font-medium text-indigo-600 dark:text-indigo-400 hover:underline"
+                >
+                  Adjust volume ↓
+                </a>
               </div>
             </div>
           </div>
@@ -363,10 +385,10 @@ export function StorefrontViews({
                           : 'border-slate-200 dark:border-[#262B36] bg-white dark:bg-[#12151B] opacity-70'
                     }`}
                   >
-                    <div className="flex items-center justify-between gap-2">
+                    <div className="flex items-center justify-between gap-2 min-w-0">
                       <ProviderBrandTile providerId={hop1?.id ?? 'groq'} name={hop1?.name ?? 'Groq'} size="sm" />
                       <span
-                        className={`text-[11px] font-mono font-semibold ${
+                        className={`text-xs font-mono font-semibold shrink-0 ${
                           routeScenario === 'healthy'
                             ? 'text-emerald-600 dark:text-emerald-400'
                             : routeScenario === 'failover'
@@ -400,10 +422,10 @@ export function StorefrontViews({
                         : 'border-slate-200 dark:border-[#262B36] bg-white dark:bg-[#12151B] opacity-75'
                     }`}
                   >
-                    <div className="flex items-center justify-between gap-2">
+                    <div className="flex items-center justify-between gap-2 min-w-0">
                       <ProviderBrandTile providerId={hop2?.id ?? 'cerebras'} name={hop2?.name ?? 'Cerebras'} size="sm" />
                       <span
-                        className={`text-[11px] font-mono font-semibold ${
+                        className={`text-xs font-mono font-semibold shrink-0 ${
                           routeScenario === 'failover'
                             ? 'text-emerald-600 dark:text-emerald-400'
                             : 'text-slate-400'
@@ -433,14 +455,14 @@ export function StorefrontViews({
                         : 'border-slate-200 dark:border-[#262B36] bg-white dark:bg-[#12151B] opacity-75'
                     }`}
                   >
-                    <div className="flex items-center justify-between gap-2">
+                    <div className="flex items-center justify-between gap-2 min-w-0">
                       <ProviderBrandTile
                         providerId={hop3?.id ?? 'openrouter-free'}
                         name={hop3?.name ?? 'OpenRouter'}
                         size="sm"
                       />
                       <span
-                        className={`text-[11px] font-mono font-semibold ${
+                        className={`text-xs font-mono font-semibold shrink-0 ${
                           routeScenario === 'reasoning'
                             ? 'text-indigo-600 dark:text-indigo-400'
                             : 'text-slate-400'
@@ -585,9 +607,15 @@ export function StorefrontViews({
                   ))}
                 </div>
 
-                <pre className="mt-2.5 p-3 rounded-xl bg-slate-900 text-slate-200 text-[11px] leading-relaxed font-mono overflow-x-auto max-h-36">
-                  {codePreview}
-                </pre>
+                <div className="relative mt-2.5 rounded-xl overflow-hidden after:pointer-events-none after:absolute after:inset-y-0 after:right-0 after:w-8 after:bg-gradient-to-l after:from-slate-900 after:to-transparent">
+                  <pre
+                    tabIndex={0}
+                    aria-label="Code preview, scrollable"
+                    className="p-3 pr-8 rounded-xl bg-slate-900 text-slate-200 text-xs leading-relaxed font-mono overflow-x-auto max-h-36 focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                  >
+                    {codePreview}
+                  </pre>
+                </div>
                 <div className="mt-2.5 flex justify-end">
                   <button
                     type="button"
@@ -601,7 +629,10 @@ export function StorefrontViews({
             </div>
 
             {/* Bento 03: Interactive Monthly Savings Estimator */}
-            <div className="lg:col-span-5 bg-white dark:bg-[#16191F] border border-slate-200 dark:border-[#262B36] rounded-2xl p-6 flex flex-col justify-between transition-transform duration-200 hover:-translate-y-0.5">
+            <div
+              id="savings-calculator"
+              className="scroll-mt-20 lg:col-span-5 bg-white dark:bg-[#16191F] border border-slate-200 dark:border-[#262B36] rounded-2xl p-5 sm:p-6 flex flex-col justify-between transition-transform duration-200 hover:-translate-y-0.5"
+            >
               <div>
                 <div className="text-xs font-mono text-indigo-600 dark:text-indigo-400">
                   03. Interactive Cost Lab
@@ -615,39 +646,46 @@ export function StorefrontViews({
               </div>
 
               <div className="mt-5 p-4 rounded-xl bg-slate-50 dark:bg-[#101318] border border-slate-200/80 dark:border-[#262B36] space-y-3 tabular-nums">
-                <div className="flex items-center justify-between text-xs">
-                  <span className="text-slate-600 dark:text-slate-400">Daily request volume</span>
-                  <span className="font-mono font-semibold text-slate-900 dark:text-white">
+                <div className="flex items-center justify-between gap-3 text-xs">
+                  <span className="text-slate-600 dark:text-slate-400 min-w-0">Daily request volume</span>
+                  <span className="font-mono font-semibold text-slate-900 dark:text-white shrink-0">
                     {dailyReqsSlider.toLocaleString()} req / day
                   </span>
                 </div>
-                <input
-                  type="range"
-                  min={500}
-                  max={10000}
-                  step={500}
-                  value={dailyReqsSlider}
-                  onChange={(e) => setDailyReqsSlider(Number(e.target.value))}
-                  aria-label="Daily AI requests volume"
-                  className="w-full accent-indigo-600 cursor-pointer"
-                />
-                <div className="pt-2 border-t border-slate-200 dark:border-[#242934] flex items-baseline justify-between">
-                  <div>
-                    <div className="text-[11px] text-slate-500 dark:text-slate-400">
-                      Estimated monthly savings
+                <div className="-my-2 py-4">
+                  <input
+                    ref={savingsSliderRef}
+                    type="range"
+                    min={500}
+                    max={10000}
+                    step={500}
+                    value={dailyReqsSlider}
+                    onChange={(e) => setDailyReqsSlider(Number(e.target.value))}
+                    aria-label="Daily AI requests volume"
+                    aria-valuetext={`${dailyReqsSlider.toLocaleString()} requests per day`}
+                    className="w-full h-6 accent-indigo-600 cursor-pointer [&::-webkit-slider-thumb]:size-6 [&::-moz-range-thumb]:size-6"
+                  />
+                </div>
+                <div className="pt-2 border-t border-slate-200 dark:border-[#242934] flex flex-wrap items-baseline justify-between gap-2">
+                  <div className="min-w-0">
+                    <div className="text-xs text-slate-500 dark:text-slate-400">
+                      Est. monthly frontier spend avoided
                     </div>
                     <div className="text-2xl font-bold font-display text-emerald-600 dark:text-emerald-400">
-                      ${overviewStats.frontierCost.toFixed(0)} / mo
+                      ~${overviewStats.frontierCost.toLocaleString('en-US', { maximumFractionDigits: 0 })} / mo
                     </div>
                   </div>
                   <button
                     type="button"
                     onClick={() => onEnterWorkspace('builder')}
-                    className="text-xs font-medium text-indigo-600 dark:text-indigo-400 hover:underline whitespace-nowrap"
+                    className="min-h-[44px] sm:min-h-0 inline-flex items-center text-xs font-medium text-indigo-600 dark:text-indigo-400 hover:underline whitespace-nowrap shrink-0"
                   >
                     Model full stack →
                   </button>
                 </div>
+                <p className="text-[11px] leading-relaxed text-slate-500 dark:text-slate-400">
+                  Modeled: 1,400 input + 450 output tokens per request at $2.50 / $10 per 1M tokens. Estimate, not a guarantee; free-tier limits apply.
+                </p>
               </div>
             </div>
 
@@ -677,9 +715,9 @@ export function StorefrontViews({
               </div>
 
               {/* Interactive Layered Stack Diagram Preview */}
-              <div className="mt-5 p-4 rounded-xl bg-slate-50 dark:bg-[#101318] border border-slate-200/80 dark:border-[#262B36] flex flex-col sm:flex-row items-center justify-between gap-5">
-                <div className="space-y-2 w-full sm:w-44 shrink-0">
-                  <div className="text-[11px] font-semibold text-slate-500 dark:text-slate-400">
+              <div className="@container mt-5 p-3 sm:p-4 rounded-xl bg-slate-50 dark:bg-[#101318] border border-slate-200/80 dark:border-[#262B36] flex flex-col gap-4">
+                <div className="flex flex-wrap items-center gap-2 w-full">
+                  <div className="w-full text-xs font-semibold text-slate-500 dark:text-slate-400">
                     Interactive SVG Layers
                   </div>
                   {(
@@ -693,7 +731,7 @@ export function StorefrontViews({
                       key={id}
                       type="button"
                       onClick={() => setActiveLayerPreview(id)}
-                      className={`w-full text-left px-3 py-1.5 rounded-lg text-xs font-medium transition-colors ${
+                      className={`min-h-[44px] sm:min-h-0 px-3 py-1.5 rounded-lg text-xs font-medium transition-colors whitespace-nowrap ${
                         activeLayerPreview === id
                           ? 'bg-indigo-600 text-white'
                           : 'bg-white dark:bg-[#16191F] border border-slate-200 dark:border-[#262B36] text-slate-700 dark:text-slate-300 hover:border-indigo-400'
@@ -704,39 +742,45 @@ export function StorefrontViews({
                   ))}
                 </div>
 
-                <div className="flex-1 w-full grid grid-cols-3 gap-2.5 items-center animate-float-gentle">
+                <div className="min-w-0 w-full grid grid-cols-1 @md:grid-cols-3 gap-2.5 items-stretch motion-safe:@md:animate-float-gentle">
                   <div
-                    className={`p-3 rounded-xl border transition-all duration-300 ${
+                    className={`min-w-0 p-3 rounded-xl border transition-all duration-300 ${
                       activeLayerPreview === 'providers'
                         ? 'opacity-35 scale-95'
                         : 'bg-white dark:bg-[#16191F] border-slate-200 dark:border-[#262B36]'
                     }`}
                   >
-                    <div className="text-[10px] font-mono text-slate-400">&lt;g id=&quot;edge&quot;&gt;</div>
+                    <div className="text-xs font-mono text-slate-500 dark:text-slate-400 break-all @md:break-normal @md:truncate">
+                      &lt;g id=&quot;edge&quot;&gt;
+                    </div>
                     <div className="mt-1 text-xs font-semibold text-slate-900 dark:text-white">Client SDK</div>
-                    <div className="text-[11px] text-slate-500">Retry &amp; Auth</div>
+                    <div className="text-xs text-slate-500 dark:text-slate-400">Retry &amp; Auth</div>
                   </div>
                   <div
-                    className={`p-3 rounded-xl border transition-all duration-300 ${
+                    className={`min-w-0 p-3 rounded-xl border transition-all duration-300 ${
                       activeLayerPreview === 'providers'
                         ? 'opacity-35 scale-95'
                         : 'bg-indigo-50/70 dark:bg-indigo-950/30 border-indigo-300 dark:border-indigo-700/60'
                     }`}
                   >
-                    <div className="text-[10px] font-mono text-indigo-600 dark:text-indigo-400">&lt;g id=&quot;router&quot;&gt;</div>
+                    <div className="text-xs font-mono text-indigo-600 dark:text-indigo-400 break-all @md:break-normal @md:truncate">
+                      &lt;g id=&quot;router&quot;&gt;
+                    </div>
                     <div className="mt-1 text-xs font-semibold text-slate-900 dark:text-white">429 Rotator</div>
-                    <div className="text-[11px] text-slate-500">Priority Chain</div>
+                    <div className="text-xs text-slate-500 dark:text-slate-400">Priority Chain</div>
                   </div>
                   <div
-                    className={`p-3 rounded-xl border transition-all duration-300 ${
+                    className={`min-w-0 p-3 rounded-xl border transition-all duration-300 ${
                       activeLayerPreview === 'routing'
                         ? 'opacity-35 scale-95'
                         : 'bg-emerald-50/60 dark:bg-emerald-950/25 border-emerald-300 dark:border-emerald-700/60'
                     }`}
                   >
-                    <div className="text-[10px] font-mono text-emerald-600 dark:text-emerald-400">&lt;g id=&quot;nodes&quot;&gt;</div>
+                    <div className="text-xs font-mono text-emerald-600 dark:text-emerald-400 break-all @md:break-normal @md:truncate">
+                      &lt;g id=&quot;nodes&quot;&gt;
+                    </div>
                     <div className="mt-1 text-xs font-semibold text-slate-900 dark:text-white">Free Gateways</div>
-                    <div className="text-[11px] text-slate-500">{assignments.length} Active Hops</div>
+                    <div className="text-xs text-slate-500 dark:text-slate-400">{assignments.length} Active Hops</div>
                   </div>
                 </div>
               </div>
@@ -844,7 +888,7 @@ export function StorefrontViews({
                       title={`${p.name}: ${value.toLocaleString()} ${metricView.toUpperCase()} — click to inspect`}
                       className="flex-1 h-full flex flex-col justify-end items-center group focus:outline-none"
                     >
-                      <span className="text-[10px] font-mono text-slate-400 dark:text-slate-500 mb-1 opacity-0 group-hover:opacity-100 transition-opacity">
+                      <span className="text-[11px] font-mono text-slate-500 dark:text-slate-400 mb-1 opacity-0 group-hover:opacity-100 transition-opacity">
                         {value >= 1000 ? `${(value / 1000).toFixed(1)}k` : value}
                       </span>
                       <div
@@ -866,7 +910,7 @@ export function StorefrontViews({
                 {chartProviders.map((p) => (
                   <div
                     key={p.id}
-                    className="text-[10px] font-mono text-slate-500 dark:text-slate-400 truncate"
+                    className="text-[11px] font-mono text-slate-500 dark:text-slate-400 truncate"
                     title={p.name}
                   >
                     {p.name.split(' ')[0]}
@@ -960,12 +1004,12 @@ export function StorefrontViews({
                 )}
               </div>
 
-              <div className="mt-5 pt-4 border-t border-slate-100 dark:border-[#242934] flex items-center justify-between text-xs text-slate-500 dark:text-slate-400">
-                <span>Export .env, Python 429 rotator, or SVG diagram</span>
+              <div className="mt-5 pt-4 border-t border-slate-100 dark:border-[#242934] flex flex-wrap items-center justify-between gap-2 text-xs text-slate-500 dark:text-slate-400">
+                <span className="min-w-0">Export .env, Python 429 rotator, or SVG diagram</span>
                 <button
                   type="button"
                   onClick={() => onEnterWorkspace('studio')}
-                  className="font-medium text-indigo-600 dark:text-indigo-400 hover:underline whitespace-nowrap"
+                  className="min-h-[44px] sm:min-h-0 inline-flex items-center font-medium text-indigo-600 dark:text-indigo-400 hover:underline whitespace-nowrap shrink-0"
                 >
                   Layer Studio →
                 </button>
@@ -1072,10 +1116,10 @@ export function StorefrontViews({
                 }`}
               >
                 <div>
-                  <div className="flex items-center justify-between">
-                    <h2 className="text-lg font-semibold text-slate-900 dark:text-white">{p.name}</h2>
+                  <div className="flex items-center justify-between gap-2">
+                    <h2 className="text-lg font-semibold text-slate-900 dark:text-white min-w-0 truncate">{p.name}</h2>
                     {isPro && (
-                      <span className="text-xs font-semibold text-indigo-600 dark:text-indigo-400">Recommended</span>
+                      <span className="text-xs font-semibold text-indigo-600 dark:text-indigo-400 shrink-0 whitespace-nowrap">Recommended</span>
                     )}
                   </div>
                   <p className="mt-1 text-xs text-slate-600 dark:text-slate-400">{p.tagline}</p>
@@ -1115,8 +1159,42 @@ export function StorefrontViews({
           })}
         </div>
 
-        <div className="border border-slate-200 dark:border-[#262B36] rounded-xl bg-white dark:bg-[#16191F] overflow-hidden">
-          <table className="w-full text-left border-collapse text-xs">
+        {/* Mobile Stacked Capability Cards (<md) */}
+        <div className="md:hidden space-y-3">
+          {[
+            { label: 'Cloud-Saved Stacks', free: '1 stack', pro: 'Unlimited', team: 'Unlimited + Team' },
+            { label: 'Endpoint Health Probes', free: '10 / day', pro: '250 / day', team: '1,000 / day' },
+            { label: 'Live Failover Test Runs', free: '5 / day (2 hops)', pro: '100 / day (5 hops)', team: '500 / day (10 hops)' },
+            { label: 'Nano Banana 3 Diagrams', free: '2 / month', pro: '10 / month', team: '40 / month' }
+          ].map((row) => (
+            <div
+              key={row.label}
+              className="border border-slate-200 dark:border-[#262B36] rounded-xl bg-white dark:bg-[#16191F] p-4"
+            >
+              <div className="text-xs font-semibold text-slate-900 dark:text-white mb-2.5">{row.label}</div>
+              <dl className="space-y-1.5 text-xs tabular-nums">
+                <div className="flex justify-between gap-3">
+                  <dt className="text-slate-500 dark:text-slate-400 shrink-0">Free</dt>
+                  <dd className="font-mono text-right text-slate-800 dark:text-slate-200 min-w-0 break-words">{row.free}</dd>
+                </div>
+                <div className="flex justify-between gap-3">
+                  <dt className="font-semibold text-indigo-600 dark:text-indigo-400 shrink-0">Pro</dt>
+                  <dd className="font-mono font-semibold text-right text-indigo-600 dark:text-indigo-400 min-w-0 break-words">
+                    {row.pro}
+                  </dd>
+                </div>
+                <div className="flex justify-between gap-3">
+                  <dt className="text-slate-500 dark:text-slate-400 shrink-0">Team</dt>
+                  <dd className="font-mono text-right text-slate-800 dark:text-slate-200 min-w-0 break-words">{row.team}</dd>
+                </div>
+              </dl>
+            </div>
+          ))}
+        </div>
+
+        {/* Desktop Comparison Table (md+) */}
+        <div className="hidden md:block border border-slate-200 dark:border-[#262B36] rounded-xl bg-white dark:bg-[#16191F] overflow-x-auto">
+          <table className="w-full min-w-[560px] text-left border-collapse text-xs">
             <thead>
               <tr className="bg-slate-50 dark:bg-[#1A1E26] border-b border-slate-200 dark:border-[#262B36] text-slate-600 dark:text-slate-300">
                 <th className="py-3 px-4 font-semibold">Quota / Capability</th>
@@ -1126,30 +1204,19 @@ export function StorefrontViews({
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-200 dark:divide-[#242934] tabular-nums font-mono text-slate-800 dark:text-slate-200">
-              <tr>
-                <td className="py-2.5 px-4 font-sans text-slate-700 dark:text-slate-300">Cloud-Saved Stacks</td>
-                <td className="py-2.5 px-4">1 stack</td>
-                <td className="py-2.5 px-4">Unlimited</td>
-                <td className="py-2.5 px-4">Unlimited + Team</td>
-              </tr>
-              <tr>
-                <td className="py-2.5 px-4 font-sans text-slate-700 dark:text-slate-300">Endpoint Health Probes</td>
-                <td className="py-2.5 px-4">10 / day</td>
-                <td className="py-2.5 px-4">250 / day</td>
-                <td className="py-2.5 px-4">1,000 / day</td>
-              </tr>
-              <tr>
-                <td className="py-2.5 px-4 font-sans text-slate-700 dark:text-slate-300">Live Failover Test Runs</td>
-                <td className="py-2.5 px-4">5 / day (2 hops)</td>
-                <td className="py-2.5 px-4">100 / day (5 hops)</td>
-                <td className="py-2.5 px-4">500 / day (10 hops)</td>
-              </tr>
-              <tr>
-                <td className="py-2.5 px-4 font-sans text-slate-700 dark:text-slate-300">Nano Banana 3 Diagrams</td>
-                <td className="py-2.5 px-4">2 / month</td>
-                <td className="py-2.5 px-4">10 / month</td>
-                <td className="py-2.5 px-4">40 / month</td>
-              </tr>
+              {[
+                { label: 'Cloud-Saved Stacks', free: '1 stack', pro: 'Unlimited', team: 'Unlimited + Team' },
+                { label: 'Endpoint Health Probes', free: '10 / day', pro: '250 / day', team: '1,000 / day' },
+                { label: 'Live Failover Test Runs', free: '5 / day (2 hops)', pro: '100 / day (5 hops)', team: '500 / day (10 hops)' },
+                { label: 'Nano Banana 3 Diagrams', free: '2 / month', pro: '10 / month', team: '40 / month' }
+              ].map((row) => (
+                <tr key={row.label}>
+                  <td className="py-2.5 px-4 font-sans text-slate-700 dark:text-slate-300">{row.label}</td>
+                  <td className="py-2.5 px-4">{row.free}</td>
+                  <td className="py-2.5 px-4 font-semibold text-indigo-600 dark:text-indigo-400">{row.pro}</td>
+                  <td className="py-2.5 px-4">{row.team}</td>
+                </tr>
+              ))}
             </tbody>
           </table>
         </div>
@@ -1205,7 +1272,17 @@ export function StorefrontViews({
 
         <div className="grid grid-cols-1 md:grid-cols-4 gap-4 tabular-nums">
           <div className="border border-slate-200 dark:border-[#262B36] rounded-xl p-4 bg-white dark:bg-[#16191F]">
-            <div className="text-xs text-slate-500 dark:text-slate-400">API &amp; SQLite Store</div>
+            <div className="text-xs text-slate-500 dark:text-slate-400">
+              {health?.storage?.persistenceMode === 'cloudsql_postgresql'
+                ? 'API & Cloud SQL PostgreSQL'
+                : health?.storage?.persistenceMode === 'postgresql'
+                  ? 'API & PostgreSQL Store'
+                  : health?.storage?.persistenceMode === 'sqlite' ||
+                      health?.storage?.persistenceMode === 'configured_path' ||
+                      health?.storage?.persistenceMode === 'local_or_ephemeral'
+                    ? 'API & SQLite Store'
+                    : 'API & Data Store'}
+            </div>
             <div className={`mt-1 text-base font-semibold ${health?.ok ? 'text-emerald-600 dark:text-emerald-400' : 'text-amber-600'}`}>
               {health?.ok ? 'Operational' : 'Checking...'}
             </div>
@@ -1225,9 +1302,19 @@ export function StorefrontViews({
           <div className="border border-slate-200 dark:border-[#262B36] rounded-xl p-4 bg-white dark:bg-[#16191F]">
             <div className="text-xs text-slate-500 dark:text-slate-400">Billing Gateway</div>
             <div className="mt-1 text-base font-semibold text-slate-900 dark:text-white">
-              {health?.paddleConfigured ? 'Paddle Live' : 'Paddle Sandbox Mode'}
+              {health?.billing?.maintenanceMode
+                ? 'Billing Maintenance Mode'
+                : health?.billing?.paddleConfigured
+                  ? health.billing.paddleEnv === 'production'
+                    ? 'Paddle Production'
+                    : 'Paddle Sandbox'
+                  : health?.paddleConfigured
+                    ? 'Paddle Live'
+                    : 'Billing Not Configured'}
             </div>
-            <div className="mt-1 text-xs font-mono text-slate-500 dark:text-slate-400">HMAC-SHA256 Verified</div>
+            <div className="mt-1 text-xs font-mono text-slate-500 dark:text-slate-400">
+              {health?.billing?.maintenanceMode ? 'HTTP 503 Safeguard Active' : 'HMAC-SHA256 Verified'}
+            </div>
           </div>
 
           <div className="border border-slate-200 dark:border-[#262B36] rounded-xl p-4 bg-white dark:bg-[#16191F]">
@@ -1323,7 +1410,7 @@ export function StorefrontViews({
               value={supportSubject}
               onChange={(e) => setSupportSubject(e.target.value)}
               placeholder="e.g. Paddle invoice inquiry or provider limit update"
-              className="w-full px-3 py-2 text-sm bg-white dark:bg-[#101318] border border-slate-200 dark:border-[#262B36] rounded-lg text-slate-900 dark:text-slate-100"
+              className="w-full px-3 py-2.5 sm:py-2 text-base sm:text-sm bg-white dark:bg-[#101318] border border-slate-200 dark:border-[#262B36] rounded-lg text-slate-900 dark:text-slate-100"
             />
           </div>
           <div>
@@ -1336,13 +1423,13 @@ export function StorefrontViews({
               value={supportMessage}
               onChange={(e) => setSupportMessage(e.target.value)}
               placeholder="Describe the endpoint, stack configuration, or billing question..."
-              className="w-full px-3 py-2 text-sm bg-white dark:bg-[#101318] border border-slate-200 dark:border-[#262B36] rounded-lg text-slate-900 dark:text-slate-100"
+              className="w-full px-3 py-2.5 sm:py-2 text-base sm:text-sm bg-white dark:bg-[#101318] border border-slate-200 dark:border-[#262B36] rounded-lg text-slate-900 dark:text-slate-100"
             />
           </div>
           <button
             type="submit"
             disabled={submittingSupport}
-            className="px-4 py-2 text-xs font-semibold text-white bg-indigo-600 rounded-lg hover:bg-indigo-700 disabled:opacity-50"
+            className="min-h-[44px] sm:min-h-0 px-4 py-2 text-xs font-semibold text-white bg-indigo-600 rounded-lg hover:bg-indigo-700 disabled:opacity-50"
           >
             {submittingSupport ? 'Submitting...' : isSignedIn ? 'Submit Ticket' : 'Sign In to Submit'}
           </button>

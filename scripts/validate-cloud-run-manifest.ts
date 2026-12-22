@@ -10,6 +10,7 @@ import {
   validatePoolBudgetConfig,
   type ValidatedPoolBudget
 } from '../src/db/index.ts';
+import { ALLOWED_PG_APP_USERNAMES } from '../server/pgReserveMonitor.ts';
 import { evaluateModelLifecycle } from '../server/providers/openaiModels.ts';
 
 export const EXPECTED_GCP_PROJECT = 'rajibs-mlb-system-svnio';
@@ -303,9 +304,42 @@ export function validateCloudRunManifest(options: ManifestValidationOptions = {}
     }
   }
 
+  // Secret Manager hygiene for GEMINI_API_KEY & TURNSTILE_SECRET_KEY
+  if (Object.prototype.hasOwnProperty.call(envMap, 'GEMINI_API_KEY') && !secretKeyRefMap['GEMINI_API_KEY']) {
+    errors.push(
+      'PLAINTEXT_GEMINI_API_KEY: GEMINI_API_KEY must be injected via Secret Manager secretKeyRef, never as a plaintext env value.'
+    );
+  }
+  const turnstileSiteKey = (envMap['TURNSTILE_SITE_KEY'] ?? '').trim();
+  if (turnstileSiteKey && !secretKeyRefMap['TURNSTILE_SECRET_KEY']) {
+    errors.push(
+      'MISSING_TURNSTILE_SECRET_KEY: Manifest declares TURNSTILE_SITE_KEY without configuring TURNSTILE_SECRET_KEY via Secret Manager secretKeyRef.'
+    );
+  }
+  if (Object.prototype.hasOwnProperty.call(envMap, 'TURNSTILE_SECRET_KEY') && !secretKeyRefMap['TURNSTILE_SECRET_KEY']) {
+    errors.push(
+      'PLAINTEXT_TURNSTILE_SECRET_KEY: TURNSTILE_SECRET_KEY must be injected via Secret Manager secretKeyRef, never as a plaintext env value.'
+    );
+  }
+  const openaiDemoEnabled = (envMap['OPENAI_DEMO_ENABLED'] ?? '').trim().toLowerCase();
+  if (openaiDemoEnabled && openaiDemoEnabled !== 'true' && openaiDemoEnabled !== 'false') {
+    errors.push(
+      `OPENAI_DEMO_ENABLED_INVALID: OPENAI_DEMO_ENABLED must be "true" or "false" (got "${envMap['OPENAI_DEMO_ENABLED']}").`
+    );
+  }
+
   const expectedSocketHost = `/cloudsql/${expectedCloudSqlInstance}`;
   if (envMap['SQL_HOST'] !== expectedSocketHost) {
     errors.push(`SQL_HOST_MISMATCH: Expected SQL_HOST="${expectedSocketHost}", got "${envMap['SQL_HOST'] ?? ''}".`);
+  }
+
+  const sqlUser = (envMap['SQL_USER'] ?? '').trim();
+  if (!sqlUser) {
+    errors.push('MISSING_SQL_USER: Manifest must declare SQL_USER matching server/pgReserveMonitor.ts ALLOWED_PG_APP_USERNAMES.');
+  } else if (!ALLOWED_PG_APP_USERNAMES.has(sqlUser)) {
+    errors.push(
+      `SQL_USER_MONITOR_MISMATCH: Manifest SQL_USER "${sqlUser}" is not in server/pgReserveMonitor.ts ALLOWED_PG_APP_USERNAMES (${Array.from(ALLOWED_PG_APP_USERNAMES).join(', ')}).`
+    );
   }
 
   let budget: ValidatedPoolBudget = {

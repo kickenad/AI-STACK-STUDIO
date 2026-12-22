@@ -17,8 +17,11 @@ import {
 } from './server/auth.ts';
 import {
   cancelLivePaddleSubscription,
+  createPaddleCheckoutTransaction,
+  isPaddleCheckoutConfigured,
   processPaddleWebhook,
   reconcilePaddleSubscription,
+  resolvePaddleEnv,
   verifyPaddleSignature,
   type PaddleWebhookEvent
 } from './server/billing.ts';
@@ -62,6 +65,7 @@ export interface AppDependencies {
   turnstileVerifier?: TurnstileVerifier;
   turnstileReplayCache?: TurnstileReplayCache;
   gatewayCircuitBreaker?: ProviderCircuitBreaker;
+  paddleFetch?: typeof fetch;
 }
 
 function asyncRoute(
@@ -183,13 +187,24 @@ export function createApp(deps: AppDependencies = {}): {
         store.getCatalogVerifications().catch(() => [])
       ]);
 
+      const paddleEnv = resolvePaddleEnv();
+      const paddleConfigured = Boolean(process.env.PADDLE_API_KEY && process.env.PADDLE_WEBHOOK_SECRET);
+      const checkoutConfigured = isPaddleCheckoutConfigured();
+      const maintenanceMode = isBillingMaintenanceMode();
+
       res.json({
         ok: storage.integrityOk,
         service: "RAJIB'S AI STACK API",
         uptimeSeconds: Math.floor(process.uptime()),
         timestamp: new Date().toISOString(),
         geminiConfigured: Boolean(process.env.GEMINI_API_KEY && process.env.GEMINI_API_KEY !== 'MY_GEMINI_API_KEY'),
-        paddleConfigured: Boolean(process.env.PADDLE_API_KEY && process.env.PADDLE_WEBHOOK_SECRET),
+        paddleConfigured,
+        billing: {
+          maintenanceMode,
+          paddleEnv,
+          paddleConfigured,
+          checkoutConfigured
+        },
         storage,
         catalogCount: PROVIDER_CATALOG.length,
         verifiedEndpointsCount: verifications.length
@@ -534,7 +549,7 @@ export function createApp(deps: AppDependencies = {}): {
     })
   );
 
-  // 9. Billing Checkout & Sandbox Billing Simulator (Strictly Blocked in Production)
+  // 9. Real Paddle Billing API v2 Checkout (Sandbox or Production)
   app.post(
     '/api/billing/checkout',
     requireAuth,
@@ -542,59 +557,47 @@ export function createApp(deps: AppDependencies = {}): {
       if (rejectIfBillingMaintenance(res)) return;
 
       const user = req.user!;
-      const { plan, billingCycle } = (req.body ?? {}) as { plan?: PlanId; billingCycle?: BillingCycle };
+      const { plan, billingCycle, workspaceId } = (req.body ?? {}) as {
+        plan?: PlanId;
+        billingCycle?: BillingCycle;
+        workspaceId?: string;
+      };
 
       if (plan !== 'pro' && plan !== 'team') {
         res.status(400).json({ error: 'INVALID_PLAN', message: 'Select pro or team plan.' });
         return;
       }
       const cycle: BillingCycle = billingCycle === 'annual' ? 'annual' : 'monthly';
-      const paddleConfigured = Boolean(process.env.PADDLE_API_KEY && process.env.PADDLE_WEBHOOK_SECRET);
+      const trimmedWorkspaceId = typeof workspaceId === 'string' && workspaceId.trim() ? workspaceId.trim() : undefined;
 
-      if (billingEnv === 'production' && !paddleConfigured) {
-        res.status(503).json({
-          error: 'BILLING_UNAVAILABLE',
-          message: 'Live Paddle merchant credentials are not configured yet.'
-        });
-        return;
-      }
-
-      if (paddleConfigured && billingEnv === 'production') {
-        const appUrl = process.env.APP_URL || 'http://localhost:3000';
-        res.json({
-          mode: 'live',
-          checkoutReady: true,
-          provider: 'paddle',
+      const checkout = await createPaddleCheckoutTransaction(
+        {
+          uid: user.uid,
+          email: user.email,
           plan,
           billingCycle: cycle,
-          returnUrl: `${appUrl}/?view=billing&checkout=success`,
-          customData: { uid: user.uid, email: user.email, plan, billingCycle: cycle }
+          workspaceId: trimmedWorkspaceId
+        },
+        deps.paddleFetch ?? fetch
+      );
+
+      if (!checkout.ok) {
+        res.status(checkout.status).json({
+          error: checkout.error,
+          message: checkout.message,
+          ...(checkout.missing ? { missing: checkout.missing } : {})
         });
         return;
       }
 
-      const syntheticEvent: PaddleWebhookEvent = {
-        event_id: `sandbox_evt_${crypto.randomUUID()}`,
-        event_type: 'subscription.activated',
-        data: {
-          id: `sub_sandbox_${user.uid.slice(0, 12)}`,
-          customer_id: `ctm_sandbox_${user.uid.slice(0, 12)}`,
-          status: 'active',
-          custom_data: {
-            uid: user.uid,
-            email: user.email,
-            plan,
-            billingCycle: cycle
-          }
-        }
-      };
-
-      await processPaddleWebhook(store, syntheticEvent, 'sandbox');
       res.json({
-        mode: 'sandbox',
-        appliedImmediately: true,
-        message: `Sandbox subscription activated for ${PLAN_MATRIX[plan].name} (${cycle}). Sandbox records are isolated from production.`,
-        entitlements: await getEffectiveEntitlements(store, user.uid, billingEnv)
+        ok: true,
+        mode: checkout.mode,
+        transactionId: checkout.transactionId,
+        checkoutUrl: checkout.checkoutUrl,
+        clientToken: checkout.clientToken,
+        priceId: checkout.priceId,
+        message: `Paddle ${checkout.mode} checkout transaction created for ${PLAN_MATRIX[plan].name} (${cycle}).`
       });
     })
   );
@@ -1012,6 +1015,11 @@ export function createApp(deps: AppDependencies = {}): {
     isBillingMaintenanceMode,
     turnstileVerifier: deps.turnstileVerifier,
     turnstileReplayCache: deps.turnstileReplayCache
+  });
+
+  // Unknown /api/* routes must return JSON 404 rather than falling through to SPA index.html
+  app.use('/api', (_req, res) => {
+    res.status(404).json({ error: 'API route not found' });
   });
 
   return { app, store, db: rawDb };
