@@ -26,6 +26,12 @@ export interface HealthSnapshot {
   timestamp: string;
   geminiConfigured: boolean;
   paddleConfigured: boolean;
+  billing?: {
+    maintenanceMode: boolean;
+    paddleEnv: 'sandbox' | 'production';
+    paddleConfigured: boolean;
+    checkoutConfigured?: boolean;
+  };
   catalogCount: number;
   verifiedEndpointsCount: number;
   storage?: {
@@ -1266,7 +1272,17 @@ export function StorefrontViews({
 
         <div className="grid grid-cols-1 md:grid-cols-4 gap-4 tabular-nums">
           <div className="border border-slate-200 dark:border-[#262B36] rounded-xl p-4 bg-white dark:bg-[#16191F]">
-            <div className="text-xs text-slate-500 dark:text-slate-400">API &amp; SQLite Store</div>
+            <div className="text-xs text-slate-500 dark:text-slate-400">
+              {health?.storage?.persistenceMode === 'cloudsql_postgresql'
+                ? 'API & Cloud SQL PostgreSQL'
+                : health?.storage?.persistenceMode === 'postgresql'
+                  ? 'API & PostgreSQL Store'
+                  : health?.storage?.persistenceMode === 'sqlite' ||
+                      health?.storage?.persistenceMode === 'configured_path' ||
+                      health?.storage?.persistenceMode === 'local_or_ephemeral'
+                    ? 'API & SQLite Store'
+                    : 'API & Data Store'}
+            </div>
             <div className={`mt-1 text-base font-semibold ${health?.ok ? 'text-emerald-600 dark:text-emerald-400' : 'text-amber-600'}`}>
               {health?.ok ? 'Operational' : 'Checking...'}
             </div>
@@ -1286,9 +1302,19 @@ export function StorefrontViews({
           <div className="border border-slate-200 dark:border-[#262B36] rounded-xl p-4 bg-white dark:bg-[#16191F]">
             <div className="text-xs text-slate-500 dark:text-slate-400">Billing Gateway</div>
             <div className="mt-1 text-base font-semibold text-slate-900 dark:text-white">
-              {health?.paddleConfigured ? 'Paddle Live' : 'Paddle Sandbox Mode'}
+              {health?.billing?.maintenanceMode
+                ? 'Billing Maintenance Mode'
+                : health?.billing?.paddleConfigured
+                  ? health.billing.paddleEnv === 'production'
+                    ? 'Paddle Production'
+                    : 'Paddle Sandbox'
+                  : health?.paddleConfigured
+                    ? 'Paddle Live'
+                    : 'Billing Not Configured'}
             </div>
-            <div className="mt-1 text-xs font-mono text-slate-500 dark:text-slate-400">HMAC-SHA256 Verified</div>
+            <div className="mt-1 text-xs font-mono text-slate-500 dark:text-slate-400">
+              {health?.billing?.maintenanceMode ? 'HTTP 503 Safeguard Active' : 'HMAC-SHA256 Verified'}
+            </div>
           </div>
 
           <div className="border border-slate-200 dark:border-[#262B36] rounded-xl p-4 bg-white dark:bg-[#16191F]">

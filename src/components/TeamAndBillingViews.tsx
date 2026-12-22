@@ -641,6 +641,61 @@ export function TeamWorkspaceView({
   );
 }
 
+
+interface PaddleJsInstance {
+  Environment?: { set: (env: 'sandbox' | 'production') => void };
+  Initialize: (opts: { token: string }) => void;
+  Checkout: { open: (opts: { transactionId: string }) => void };
+}
+
+declare global {
+  interface Window {
+    Paddle?: PaddleJsInstance;
+  }
+}
+
+let paddleJsPromise: Promise<PaddleJsInstance> | null = null;
+
+function loadPaddleJs(): Promise<PaddleJsInstance> {
+  if (typeof window === 'undefined') {
+    return Promise.reject(new Error('Paddle.js requires a browser environment.'));
+  }
+  if (window.Paddle) {
+    return Promise.resolve(window.Paddle);
+  }
+  if (paddleJsPromise) {
+    return paddleJsPromise;
+  }
+  paddleJsPromise = new Promise<PaddleJsInstance>((resolve, reject) => {
+    const existing = document.querySelector<HTMLScriptElement>('script[src="https://cdn.paddle.com/paddle/v2/paddle.js"]');
+    const script = existing ?? document.createElement('script');
+    script.src = 'https://cdn.paddle.com/paddle/v2/paddle.js';
+    script.async = true;
+    const timeout = window.setTimeout(() => {
+      paddleJsPromise = null;
+      reject(new Error('Timed out loading Paddle.js v2.'));
+    }, 8000);
+    script.addEventListener('load', () => {
+      window.clearTimeout(timeout);
+      if (window.Paddle) {
+        resolve(window.Paddle);
+      } else {
+        paddleJsPromise = null;
+        reject(new Error('Paddle.js loaded but window.Paddle is unavailable.'));
+      }
+    });
+    script.addEventListener('error', () => {
+      window.clearTimeout(timeout);
+      paddleJsPromise = null;
+      reject(new Error('Failed to load Paddle.js v2 script.'));
+    });
+    if (!existing) {
+      document.head.appendChild(script);
+    }
+  });
+  return paddleJsPromise;
+}
+
 export function BillingAndAccountView({
   uid,
   email,
@@ -694,13 +749,48 @@ export function BillingAndAccountView({
     setMessage(null);
     setError(null);
     try {
-      const res = await apiRequest<{ message?: string; mode: string }>('/api/billing/checkout', {
+      const res = await apiRequest<{
+        ok: boolean;
+        mode: 'sandbox' | 'production';
+        transactionId: string;
+        checkoutUrl?: string | null;
+        clientToken?: string | null;
+        priceId?: string;
+        message?: string;
+      }>('/api/billing/checkout', {
         method: 'POST',
         requireAuth: true,
         body: JSON.stringify({ plan, billingCycle: cycle })
       });
-      setMessage(res.message || `Checkout ready (${res.mode} mode).`);
-      await onRefreshEntitlements();
+
+      if (res.clientToken && res.transactionId) {
+        try {
+          const paddle = await loadPaddleJs();
+          if (res.mode === 'sandbox') {
+            paddle.Environment?.set('sandbox');
+          }
+          paddle.Initialize({ token: res.clientToken });
+          paddle.Checkout.open({ transactionId: res.transactionId });
+          setMessage(`Paddle ${res.mode} checkout opened (Transaction ${res.transactionId}). Complete payment to activate your plan.`);
+          return;
+        } catch {
+          if (res.checkoutUrl) {
+            const opened = window.open(res.checkoutUrl, '_blank', 'noopener,noreferrer');
+            if (!opened) window.location.assign(res.checkoutUrl);
+            setMessage(`Redirected to Paddle ${res.mode} checkout (Transaction ${res.transactionId}).`);
+            return;
+          }
+        }
+      }
+
+      if (res.checkoutUrl) {
+        const opened = window.open(res.checkoutUrl, '_blank', 'noopener,noreferrer');
+        if (!opened) window.location.assign(res.checkoutUrl);
+        setMessage(`Paddle ${res.mode} checkout opened (Transaction ${res.transactionId}).`);
+        return;
+      }
+
+      setMessage(res.message || `Paddle ${res.mode} transaction ${res.transactionId} created.`);
     } catch (err) {
       setError((err as Error).message);
     } finally {
@@ -800,10 +890,10 @@ export function BillingAndAccountView({
 
       {billingEnv !== 'production' && (
         <div className="bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800/60 text-amber-900 dark:text-amber-200 rounded-xl p-3.5 text-xs">
-          <strong>Sandbox Billing Active: </strong>
+          <strong>Paddle Sandbox Mode: </strong>
           {paddleConfigured
-            ? 'Paddle Sandbox is connected. Test upgrades apply safely in sandbox mode.'
-            : 'Running in isolated Sandbox Checkout Simulator mode for testing.'}
+            ? 'Paddle Sandbox API v2 is connected. Checkout opens real Paddle Sandbox transactions and grants entitlements via verified webhooks.'
+            : 'Configure PADDLE_API_KEY and plan price IDs (PADDLE_PRICE_ID_PRO / PADDLE_PRICE_ID_TEAM) to open Paddle Sandbox checkout.'}
         </div>
       )}
 

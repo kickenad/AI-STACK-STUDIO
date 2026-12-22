@@ -90,6 +90,24 @@ export async function assertSafeSyntheticIdentityTarget(params: {
 export async function runVerifyIamSync(options: VerifyIamSyncOptions = {}): Promise<VerifyIamSyncReport> {
   const projectId = getFirebaseProjectId();
   const executeWrite = Boolean(options.executeSyntheticWrite);
+
+  // Safeguard 6 (fail-fast): Check mutation confirmation gates before any GCP/Firebase network calls
+  if (executeWrite) {
+    if (!options.confirmProject || options.confirmProject !== projectId) {
+      throw new Error(
+        `GATE_REJECTED_PROJECT_CONFIRMATION: Pass --confirm-project=${projectId ?? '<projectId>'} to authorize synthetic write verification.`
+      );
+    }
+    const hasExplicitApproval =
+      options.confirmProductionMutationFlag === true ||
+      options.approvalToken === REQUIRED_WRITE_APPROVAL_TOKEN;
+    if (!hasExplicitApproval) {
+      throw new Error(
+        `GATE_REJECTED_MUTATION_APPROVAL: Synthetic IAM writes require --confirm-production-iam-mutation or CONFIRM_SYNTHETIC_IAM_WRITE=${REQUIRED_WRITE_APPROVAL_TOKEN}.`
+      );
+    }
+  }
+
   const runtimeServiceAccount = await detectMetadataServiceAccount();
   const blockers: string[] = [];
 

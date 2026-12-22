@@ -5,7 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createApp } from '../server.ts';
-import { setTokenVerifierForTest, type VerifiedUser } from '../server/auth.ts';
+import { setFirebaseAdminSyncClientForTest, setTokenVerifierForTest, type VerifiedUser } from '../server/auth.ts';
 import { processPaddleWebhook, verifyPaddleSignature } from '../server/billing.ts';
 import { openDatabase, runMigrations } from '../server/db.ts';
 import { createSafeHttpsAgent, isBlockedIp, probeAllowlistedProvider } from '../server/networkGuard.ts';
@@ -39,6 +39,23 @@ describe('AI Stack Studio — Commercial Acceptance Suite', () => {
       const user = USERS[token];
       if (!user) throw new Error('Unknown test token');
       return user;
+    });
+
+    const mockClaims = new Map<string, Record<string, unknown>>();
+    const mockFirestoreAdmins = new Map<string, { uid: string; role: string; grantedAt: Date }>();
+    setFirebaseAdminSyncClientForTest({
+      getCustomUserClaims: async (uid) => ({ ...(mockClaims.get(uid) ?? {}) }),
+      setCustomUserClaims: async (uid, claims) => {
+        mockClaims.set(uid, { ...claims });
+      },
+      revokeRefreshTokens: async () => {},
+      upsertFirestoreAdminDoc: async (uid, record) => {
+        mockFirestoreAdmins.set(uid, record);
+      },
+      deleteFirestoreAdminDoc: async (uid) => {
+        mockFirestoreAdmins.delete(uid);
+      },
+      getFirestoreAdminDoc: async (uid) => mockFirestoreAdmins.get(uid) ?? null
     });
 
     const db = openDatabase(dbPath);
@@ -79,6 +96,7 @@ describe('AI Stack Studio — Commercial Acceptance Suite', () => {
 
   afterAll(async () => {
     setTokenVerifierForTest(null);
+    setFirebaseAdminSyncClientForTest(null);
     await closeServer();
     fs.rmSync(tmpDir, { recursive: true, force: true });
   });
