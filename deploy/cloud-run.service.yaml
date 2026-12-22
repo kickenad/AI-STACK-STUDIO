@@ -26,6 +26,10 @@ spec:
           ports:
             - name: http1
               containerPort: 8080
+          resources:
+            limits:
+              cpu: "1"
+              memory: 512Mi
           env:
             - name: NODE_ENV
               value: production
@@ -33,6 +37,8 @@ spec:
               value: production
             - name: BILLING_MAINTENANCE_MODE
               value: "true"
+            - name: APP_URL
+              value: "https://stack.rajibsai.com"
             - name: PADDLE_ENV
               value: production
             - name: PG_POOL_MAX
