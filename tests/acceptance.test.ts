@@ -351,4 +351,37 @@ describe('AI Stack Studio — Commercial Acceptance Suite', () => {
     const afterJson = (await afterRes.json()) as { entitlements: { plan: string } };
     expect(afterJson.entitlements.plan).toBe('free');
   });
+
+  it('7. Unknown /api/* routes return 404 JSON while non-API SPA routes still return 200 text/html', async () => {
+    const spaDb = openDatabase(':memory:');
+    const { app: spaApp } = createApp({ db: spaDb, billingEnv: 'sandbox' });
+    // Mirror production SPA catch-all mounted after createApp()
+    spaApp.get('*', (_req, res) => {
+      res.status(200).type('text/html').send('<!doctype html><html><body>SPA</body></html>');
+    });
+
+    const spaServer = spaApp.listen(0, '127.0.0.1');
+    await new Promise<void>((resolve) => spaServer.once('listening', () => resolve()));
+    const spaAddr = spaServer.address() as AddressInfo;
+    const spaBase = `http://127.0.0.1:${spaAddr.port}`;
+
+    try {
+      const probe404 = await fetch(`${spaBase}/api/nonexistent-qa-probe`);
+      expect(probe404.status).toBe(404);
+      expect(probe404.headers.get('content-type')).toContain('application/json');
+      const probeBody = (await probe404.json()) as { error: string };
+      expect(probeBody.error).toBe('API route not found');
+
+      const status404 = await fetch(`${spaBase}/api/status`);
+      expect(status404.status).toBe(404);
+      expect(status404.headers.get('content-type')).toContain('application/json');
+
+      const spaPricing = await fetch(`${spaBase}/pricing`);
+      expect(spaPricing.status).toBe(200);
+      expect(spaPricing.headers.get('content-type')).toContain('text/html');
+    } finally {
+      await new Promise<void>((resolve) => spaServer.close(() => resolve()));
+      spaDb.close();
+    }
+  });
 });

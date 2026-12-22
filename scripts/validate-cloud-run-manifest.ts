@@ -10,6 +10,7 @@ import {
   validatePoolBudgetConfig,
   type ValidatedPoolBudget
 } from '../src/db/index.ts';
+import { ALLOWED_PG_APP_USERNAMES } from '../server/pgReserveMonitor.ts';
 import { evaluateModelLifecycle } from '../server/providers/openaiModels.ts';
 
 export const EXPECTED_GCP_PROJECT = 'rajibs-mlb-system-svnio';
@@ -330,6 +331,15 @@ export function validateCloudRunManifest(options: ManifestValidationOptions = {}
   const expectedSocketHost = `/cloudsql/${expectedCloudSqlInstance}`;
   if (envMap['SQL_HOST'] !== expectedSocketHost) {
     errors.push(`SQL_HOST_MISMATCH: Expected SQL_HOST="${expectedSocketHost}", got "${envMap['SQL_HOST'] ?? ''}".`);
+  }
+
+  const sqlUser = (envMap['SQL_USER'] ?? '').trim();
+  if (!sqlUser) {
+    errors.push('MISSING_SQL_USER: Manifest must declare SQL_USER matching server/pgReserveMonitor.ts ALLOWED_PG_APP_USERNAMES.');
+  } else if (!ALLOWED_PG_APP_USERNAMES.has(sqlUser)) {
+    errors.push(
+      `SQL_USER_MONITOR_MISMATCH: Manifest SQL_USER "${sqlUser}" is not in server/pgReserveMonitor.ts ALLOWED_PG_APP_USERNAMES (${Array.from(ALLOWED_PG_APP_USERNAMES).join(', ')}).`
+    );
   }
 
   let budget: ValidatedPoolBudget = {

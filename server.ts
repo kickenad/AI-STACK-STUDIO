@@ -1017,6 +1017,11 @@ export function createApp(deps: AppDependencies = {}): {
     turnstileReplayCache: deps.turnstileReplayCache
   });
 
+  // Unknown /api/* routes must return JSON 404 rather than falling through to SPA index.html
+  app.use('/api', (_req, res) => {
+    res.status(404).json({ error: 'API route not found' });
+  });
+
   return { app, store, db: rawDb };
 }
 

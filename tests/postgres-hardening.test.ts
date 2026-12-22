@@ -511,4 +511,35 @@ describe.skipIf(!hasPostgres)('Cloud SQL PostgreSQL Hardening & Concurrency Suit
     expect(integrity).toBe('ok');
     expect(fk).toHaveLength(0);
   });
+
+  it('10. PostgreSQL OpenAI usage and project providers endpoints return HTTP 200 with parameterized filters', async () => {
+    const usageAllRes = await fetch(`${baseUrl}/api/providers/openai/usage`, {
+      headers: { Authorization: 'Bearer pg-token-super' }
+    });
+    expect(usageAllRes.status).toBe(200);
+    const usageAllJson = (await usageAllRes.json()) as { events: unknown[]; summary: unknown };
+    expect(Array.isArray(usageAllJson.events)).toBe(true);
+    expect(usageAllJson.summary).toBeDefined();
+
+    const usageFilteredRes = await fetch(
+      `${baseUrl}/api/providers/openai/usage?projectId=default-project&credentialMode=CUSTOMER_BYOK&limit=10`,
+      { headers: { Authorization: 'Bearer pg-token-super' } }
+    );
+    expect(usageFilteredRes.status).toBe(200);
+    const usageFilteredJson = (await usageFilteredRes.json()) as { events: unknown[]; summary: unknown };
+    expect(Array.isArray(usageFilteredJson.events)).toBe(true);
+
+    const projectProvidersRes = await fetch(`${baseUrl}/api/projects/default-project/providers`, {
+      headers: { Authorization: 'Bearer pg-token-super' }
+    });
+    expect(projectProvidersRes.status).toBe(200);
+    const projectProvidersJson = (await projectProvidersRes.json()) as {
+      projectId: string;
+      providers: { openai: unknown };
+      configurations: unknown[];
+    };
+    expect(projectProvidersJson.projectId).toBe('default-project');
+    expect(projectProvidersJson.providers?.openai).toBeDefined();
+    expect(Array.isArray(projectProvidersJson.configurations)).toBe(true);
+  });
 });

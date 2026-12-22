@@ -54,7 +54,8 @@ export interface ReserveMonitorPool {
   connect: () => Promise<ReserveMonitorClient>;
 }
 
-const APP_USERNAMES = new Set(['ai_studio_app_user']);
+export const ALLOWED_PG_APP_USERNAMES = new Set(['ai_stack_app', 'ai_studio_app_user']);
+const APP_USERNAMES = ALLOWED_PG_APP_USERNAMES;
 const AGENT_APPS = new Set(['cloudsqlagent', 'cloudsqlproxy']);
 
 export function classifyPgConnections(rows: PgActivityRow[]): PgReserveReport {
