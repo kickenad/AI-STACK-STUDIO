@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { SharedFooter } from './components/SharedFooter';
 import { onAuthStateChanged, type User } from 'firebase/auth';
 import {
   Activity,
@@ -139,6 +140,9 @@ function readInitialRoute(): { route: AppRoute; screen?: OpenAIScreenId } {
         ? hashSub
         : 'connections';
     return { route: 'openai', screen: chosen };
+  }
+  if (viewParam === 'pricing' || viewParam === 'legal' || viewParam === 'status') {
+    return { route: viewParam as AppRoute };
   }
   return { route: 'overview' };
 }
@@ -1126,23 +1130,30 @@ export default function App() {
           )}
         </main>
 
-        {/* Quiet Workspace Footer */}
-        <footer className="border-t border-slate-200 dark:border-[#242934] bg-white dark:bg-[#14171D] px-4 sm:px-6 lg:px-8 py-4 pb-[calc(1rem+env(safe-area-inset-bottom))] text-xs text-slate-500 dark:text-slate-400 flex flex-col sm:flex-row items-center justify-between gap-3">
-          <div className="text-center sm:text-left">
-            RAJIB&apos;S AI STACK · Multi-Provider Free AI Infrastructure Workspace
+        {/* Site row + Rajib's shared footer */}
+        <nav className="rsf-site" aria-label="Site links">
+          <div className="rsf-site-wrap">
+            <p className="rsf-site-note">RAJIB&apos;S AI STACK · Multi-Provider Free AI Infrastructure Workspace</p>
+            <ul className="rsf-site-links">
+              <li>
+                <a href="/?view=pricing" onClick={(e) => { e.preventDefault(); navigate('pricing'); }}>
+                  Pricing
+                </a>
+              </li>
+              <li>
+                <a href="/?view=legal" onClick={(e) => { e.preventDefault(); navigate('legal'); }}>
+                  Terms, Privacy &amp; Refunds
+                </a>
+              </li>
+              <li>
+                <a href="/?view=status" onClick={(e) => { e.preventDefault(); navigate('status'); }}>
+                  System Status
+                </a>
+              </li>
+            </ul>
           </div>
-          <div className="flex flex-wrap items-center justify-center gap-x-5 gap-y-1">
-            <button type="button" onClick={() => navigate('pricing')} className="min-h-[44px] sm:min-h-0 inline-flex items-center hover:text-slate-900 dark:hover:text-white">
-              Pricing
-            </button>
-            <button type="button" onClick={() => navigate('legal')} className="min-h-[44px] sm:min-h-0 inline-flex items-center hover:text-slate-900 dark:hover:text-white">
-              Terms, Privacy &amp; Refunds
-            </button>
-            <button type="button" onClick={() => navigate('status')} className="min-h-[44px] sm:min-h-0 inline-flex items-center hover:text-slate-900 dark:hover:text-white">
-              System Status
-            </button>
-          </div>
-        </footer>
+        </nav>
+        <SharedFooter lang="en" />
       </div>
     </div>
   );

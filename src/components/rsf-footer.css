@@ -1,0 +1,150 @@
+/* Declarations use !important so a host page's own `footer`, `#landing footer a`, `h2` etc. rules cannot restyle it (voice.rajibsai.com does this).
+   Rajib's shared footer. Every selector is scoped under .rsf-footer (unique prefix rsf-), so it does not restyle the host page.
+   Fonts: uses the host's Outfit / Plus Jakarta Sans if loaded, otherwise system fonts. Bangla falls back to Noto Sans Bengali / Hind Siliguri. */
+.rsf-footer, .rsf-footer *, .rsf-footer *::before, .rsf-footer *::after { box-sizing: border-box !important;}
+.rsf-footer {
+  --rsf-bg: #03050a;
+  --rsf-ink: #e8eef8;
+  --rsf-link: #cdd6e4;
+  --rsf-mute: #a3b0c4;
+  --rsf-line: rgba(148, 163, 184, 0.16);
+  --rsf-accent: #22d3ee;
+  --rsf-fd: Outfit, "Hind Siliguri", "Noto Sans Bengali", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --rsf-fs: "Plus Jakarta Sans", "Hind Siliguri", "Noto Sans Bengali", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --rsf-fm: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+  display: block !important;
+  position: relative !important;
+  width: 100% !important;
+  max-width: 100% !important;
+  margin: 0 !important;
+  padding: 40px 0 24px !important;
+  border: 0 !important;
+  border-top: 1px solid var(--rsf-line) !important;
+  background: var(--rsf-bg) !important;
+  color: var(--rsf-mute) !important;
+  font-family: var(--rsf-fs) !important;
+  font-size: 15px !important;
+  line-height: 1.5 !important;
+  text-align: left !important;
+  letter-spacing: normal !important;
+  text-transform: none !important;
+  -webkit-font-smoothing: antialiased !important;}
+.rsf-footer .rsf-wrap { width: 100% !important; max-width: 1184px !important; margin: 0 auto !important; padding: 0 24px !important;}
+.rsf-footer .rsf-grid { display: grid !important; grid-template-columns: 1.35fr 1fr 1.1fr 0.85fr !important; gap: 28px 32px !important; align-items: start !important;}
+.rsf-footer .rsf-brand { min-width: 0 !important;}
+.rsf-footer a.rsf-logo {
+  display: inline-flex !important; align-items: center !important; gap: 10px !important; min-height: 44px !important;
+  color: var(--rsf-ink) !important; text-decoration: none !important;
+  font-family: var(--rsf-fd) !important; font-weight: 800 !important; font-size: 20px !important; line-height: 1 !important;}
+.rsf-footer .rsf-mark { display: block !important; width: 32px !important; height: 32px !important; border-radius: 8px !important; flex: none !important;}
+.rsf-footer .rsf-word { color: var(--rsf-ink) !important;}
+.rsf-footer .rsf-tag { margin: 12px 0 0 !important; max-width: 260px !important; color: var(--rsf-mute) !important; font-size: 14px !important; line-height: 1.55 !important;}
+.rsf-footer .rsf-col { display: flex !important; flex-direction: column !important; align-items: stretch !important; min-width: 0 !important;}
+.rsf-footer .rsf-h {
+  margin: 10px 0 6px !important; padding: 0 !important;
+  font-family: var(--rsf-fm) !important; font-weight: 500 !important; font-size: 12.5px !important; line-height: 1.4 !important;
+  letter-spacing: 0.1em !important; text-transform: uppercase !important; color: var(--rsf-mute) !important;}
+.rsf-footer[lang="bn"] .rsf-h { font-family: var(--rsf-fs) !important; font-weight: 600 !important; letter-spacing: 0.02em !important; text-transform: none !important; font-size: 14px !important;}
+.rsf-footer .rsf-list { list-style: none !important; margin: 0 !important; padding: 0 !important; display: flex !important; flex-direction: column !important;}
+.rsf-footer .rsf-list li { margin: 0 !important; padding: 0 !important; list-style: none !important;}
+.rsf-footer a.rsf-link {
+  display: flex !important; align-items: center !important; min-height: 34px !important; padding: 4px 0 !important;
+  color: var(--rsf-link) !important; text-decoration: none !important; font-size: 14.5px !important; font-weight: 500 !important; line-height: 1.35 !important;
+  transition: color 0.15s ease !important;}
+.rsf-footer a.rsf-link:hover { color: var(--rsf-accent) !important; text-decoration: underline !important; text-underline-offset: 3px !important;}
+.rsf-footer a:focus-visible { outline: 2px solid var(--rsf-accent) !important; outline-offset: 3px !important; border-radius: 4px !important;}
+.rsf-footer .rsf-base { margin-top: 28px !important; padding-top: 16px !important; border-top: 1px solid var(--rsf-line) !important;}
+.rsf-footer .rsf-copy { margin: 0 !important; color: var(--rsf-mute) !important; font-size: 13.5px !important; line-height: 1.5 !important;}
+
+/* tablet: brand on top, three link columns */
+@media (max-width: 999px) {
+  .rsf-footer .rsf-grid { grid-template-columns: repeat(3, minmax(0, 1fr)) !important; gap: 24px !important;}
+  .rsf-footer .rsf-brand { grid-column: 1 / -1 !important;}
+}
+/* phone: brand on top, two link columns; Studio spans both and lays out in 2 columns */
+@media (max-width: 699px) {
+  .rsf-footer { padding: 32px 0 calc(20px + env(safe-area-inset-bottom)) !important;}
+  .rsf-footer .rsf-wrap { padding: 0 20px !important;}
+  .rsf-footer .rsf-grid { grid-template-columns: repeat(2, minmax(0, 1fr)) !important; gap: 20px 16px !important;}
+  .rsf-footer .rsf-brand { grid-column: 1 / -1 !important;}
+  .rsf-footer .rsf-col-studio { grid-column: 1 / -1 !important;}
+  .rsf-footer .rsf-col-studio .rsf-list { display: grid !important; grid-template-columns: repeat(2, minmax(0, 1fr)) !important; column-gap: 16px !important;}
+  .rsf-footer a.rsf-link { min-height: 40px !important; font-size: 14px !important;}
+  .rsf-footer .rsf-base { margin-top: 20px !important;}
+}
+@media (prefers-reduced-motion: reduce) { .rsf-footer a.rsf-link { transition: none !important;} }
+
+/* Rajib's site row: the slim, consistent row directly above the shared footer that keeps each site's own items
+   (Terms, Privacy, Refunds, Status, Pricing, support, WhatsApp, language switch, disclaimers, newsletter, LinkedIn ...).
+   Same look on every site. Scoped under .rsf-site. */
+.rsf-site, .rsf-site *, .rsf-site *::before, .rsf-site *::after { box-sizing: border-box !important;}
+.rsf-site {
+  --rsf-bg: #03050a;
+  --rsf-ink: #e8eef8;
+  --rsf-link: #cdd6e4;
+  --rsf-mute: #a3b0c4;
+  --rsf-line: rgba(148, 163, 184, 0.16);
+  --rsf-accent: #22d3ee;
+  --rsf-fs: "Plus Jakarta Sans", "Hind Siliguri", "Noto Sans Bengali", system-ui, -apple-system, "Segoe UI", sans-serif;
+  display: block !important;
+  position: relative !important;
+  width: 100% !important;
+  max-width: 100% !important;
+  margin: 0 !important;
+  padding: 18px 0 !important;
+  border: 0 !important;
+  border-top: 1px solid var(--rsf-line) !important;
+  background: var(--rsf-bg) !important;
+  color: var(--rsf-mute) !important;
+  font-family: var(--rsf-fs) !important;
+  font-size: 14px !important;
+  line-height: 1.5 !important;
+  text-align: left !important;
+  letter-spacing: normal !important;
+  text-transform: none !important;}
+.rsf-site .rsf-site-wrap {
+  width: 100% !important; max-width: 1184px !important; margin: 0 auto !important; padding: 0 24px !important;
+  display: flex !important; flex-wrap: wrap !important; align-items: center !important; justify-content: space-between !important; gap: 8px 24px !important;}
+.rsf-site .rsf-site-note { margin: 0 !important; padding: 0 !important; color: var(--rsf-mute) !important; font-size: 13.5px !important; line-height: 1.55 !important; max-width: 640px !important; font-weight: 400 !important;}
+.rsf-site .rsf-site-links {
+  list-style: none !important; margin: 0 0 0 auto !important; padding: 0 !important;
+  display: flex !important; flex-wrap: wrap !important; align-items: center !important; justify-content: flex-end !important; gap: 2px 20px !important;}
+.rsf-site .rsf-site-links li { margin: 0 !important; padding: 0 !important; list-style: none !important; display: flex !important; align-items: center !important;}
+.rsf-site .rsf-site-links a, .rsf-site .rsf-site-links button, .rsf-site a.rsf-site-link, .rsf-site button.rsf-site-link {
+  display: inline-flex !important; align-items: center !important; gap: 6px !important;
+  min-height: 36px !important; padding: 4px 0 !important; margin: 0 !important;
+  background: none !important; border: 0 !important; border-radius: 4px !important; box-shadow: none !important;
+  color: var(--rsf-link) !important; text-decoration: none !important;
+  font-family: var(--rsf-fs) !important; font-size: 14px !important; font-weight: 500 !important; line-height: 1.35 !important;
+  letter-spacing: normal !important; text-transform: none !important; cursor: pointer !important; white-space: nowrap !important;}
+.rsf-site .rsf-site-links a:hover, .rsf-site .rsf-site-links button:hover { color: var(--rsf-accent) !important; text-decoration: underline !important; text-underline-offset: 3px !important;}
+.rsf-site a:focus-visible, .rsf-site button:focus-visible, .rsf-site input:focus-visible { outline: 2px solid var(--rsf-accent) !important; outline-offset: 3px !important;}
+.rsf-site .rsf-site-text { color: var(--rsf-mute) !important; font-size: 13.5px !important;}
+/* language switch */
+.rsf-site .rsf-site-lang { display: inline-flex !important; align-items: center !important; gap: 2px !important; padding: 2px !important; border: 1px solid var(--rsf-line) !important; border-radius: 999px !important;}
+.rsf-site .rsf-site-lang button, .rsf-site .rsf-site-lang a {
+  min-height: 32px !important; padding: 2px 12px !important; border-radius: 999px !important; border: 0 !important; background: none !important;
+  color: var(--rsf-link) !important; font: 600 13px/1 var(--rsf-fs) !important; cursor: pointer !important; text-decoration: none !important;}
+.rsf-site .rsf-site-lang [aria-pressed="true"], .rsf-site .rsf-site-lang [aria-current] { background: rgba(34, 211, 238, 0.14) !important; color: var(--rsf-ink) !important;}
+/* newsletter (shop) */
+.rsf-site .rsf-site-news { display: flex !important; flex-wrap: wrap !important; align-items: center !important; gap: 10px 16px !important; flex: 1 1 420px !important; min-width: 0 !important;}
+.rsf-site .rsf-site-news .rsf-site-news-title { margin: 0 !important; color: var(--rsf-ink) !important; font-size: 14px !important; font-weight: 600 !important;}
+.rsf-site .rsf-site-news form { display: flex !important; align-items: stretch !important; margin: 0 !important; max-width: 360px !important; flex: 1 1 auto !important; width: 100% !important;}
+.rsf-site .rsf-site-news input { flex: 1 1 auto !important; min-width: 0 !important; min-height: 40px !important; padding: 6px 12px !important; margin: 0 !important;
+  background: rgba(255,255,255,0.03) !important; border: 1px solid var(--rsf-line) !important; border-right: 0 !important; border-radius: 8px 0 0 8px !important;
+  color: var(--rsf-ink) !important; font: 400 14px/1.3 var(--rsf-fs) !important;}
+.rsf-site .rsf-site-news button[type="submit"] { min-height: 40px !important; padding: 6px 16px !important; margin: 0 !important; border: 1px solid var(--rsf-accent) !important; border-radius: 0 8px 8px 0 !important;
+  background: var(--rsf-accent) !important; color: #03050a !important; font: 600 14px/1.3 var(--rsf-fs) !important; cursor: pointer !important;}
+/* support block (pond) */
+.rsf-site .rsf-site-support { display: inline-flex !important; flex-wrap: wrap !important; align-items: center !important; gap: 6px 12px !important; padding: 8px 14px !important;
+  border: 1px solid var(--rsf-line) !important; border-radius: 12px !important; background: rgba(255,255,255,0.025) !important; color: var(--rsf-link) !important; font-size: 13.5px !important;}
+.rsf-site .rsf-site-support a { color: var(--rsf-accent) !important; font-weight: 700 !important; text-decoration: none !important; min-height: 32px !important; display: inline-flex !important; align-items: center !important;}
+@media (max-width: 699px) {
+  .rsf-site { padding: 16px 0 !important;}
+  .rsf-site .rsf-site-wrap { padding: 0 20px !important; flex-direction: column !important; align-items: center !important; justify-content: center !important; text-align: center !important; gap: 6px !important;}
+  .rsf-site .rsf-site-note { text-align: center !important;}
+  .rsf-site .rsf-site-links { margin: 0 !important; justify-content: center !important; gap: 0 18px !important;}
+  .rsf-site .rsf-site-links a, .rsf-site .rsf-site-links button, .rsf-site a.rsf-site-link, .rsf-site button.rsf-site-link { min-height: 40px !important;}
+  .rsf-site .rsf-site-news { flex-direction: column !important; justify-content: center !important; flex-basis: auto !important; width: 100% !important;}
+  .rsf-site .rsf-site-news form { width: 100% !important; max-width: 360px !important;}
+}
