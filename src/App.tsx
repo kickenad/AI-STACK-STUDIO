@@ -1130,6 +1130,7 @@ export default function App() {
           )}
         </main>
 
+{route !== 'admin' && (<>
         {/* Site row + Rajib's shared footer */}
         <nav className="rsf-site" aria-label="Site links">
           <div className="rsf-site-wrap">
@@ -1154,6 +1155,7 @@ export default function App() {
           </div>
         </nav>
         <SharedFooter lang="en" />
+      </>)}
       </div>
     </div>
   );
