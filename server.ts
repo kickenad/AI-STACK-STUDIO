@@ -26,6 +26,7 @@ import {
   type PaddleWebhookEvent
 } from './server/billing.ts';
 import { openDatabase } from './server/db.ts';
+import { mountSeoAndStatic } from './server/seo.ts';
 import { generateCutoutAsset, generateLayeredSvgDiagram } from './server/geminiLayers.ts';
 import {
   createSafeHttpsAgent,
@@ -1031,10 +1032,7 @@ async function startServer() {
 
   if (process.env.NODE_ENV === 'production') {
     const distDir = path.resolve(process.cwd(), 'dist');
-    app.use(express.static(distDir));
-    app.get('*', (_req, res) => {
-      res.sendFile(path.join(distDir, 'index.html'));
-    });
+    mountSeoAndStatic(app, distDir);
   } else {
     const { createServer: createViteServer } = await import('vite');
     const vite = await createViteServer({
