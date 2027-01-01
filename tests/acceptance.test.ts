@@ -5,6 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createApp } from '../server.ts';
+import { mountSeoAndStatic } from '../server/seo.ts';
 import { setFirebaseAdminSyncClientForTest, setTokenVerifierForTest, type VerifiedUser } from '../server/auth.ts';
 import { processPaddleWebhook, verifyPaddleSignature } from '../server/billing.ts';
 import { openDatabase, runMigrations } from '../server/db.ts';
@@ -352,13 +353,11 @@ describe('AI Stack Studio — Commercial Acceptance Suite', () => {
     expect(afterJson.entitlements.plan).toBe('free');
   });
 
-  it('7. Unknown /api/* routes return 404 JSON while non-API SPA routes still return 200 text/html', async () => {
+  it('7. Unknown /api/* routes return 404 JSON while unknown page paths return a real 404 and / serves prerendered HTML', async () => {
     const spaDb = openDatabase(':memory:');
     const { app: spaApp } = createApp({ db: spaDb, billingEnv: 'sandbox' });
-    // Mirror production SPA catch-all mounted after createApp()
-    spaApp.get('*', (_req, res) => {
-      res.status(200).type('text/html').send('<!doctype html><html><body>SPA</body></html>');
-    });
+    // Mount the real production static/SEO handling that startServer() uses
+    mountSeoAndStatic(spaApp, path.resolve(process.cwd(), 'dist'));
 
     const spaServer = spaApp.listen(0, '127.0.0.1');
     await new Promise<void>((resolve) => spaServer.once('listening', () => resolve()));
@@ -376,9 +375,14 @@ describe('AI Stack Studio — Commercial Acceptance Suite', () => {
       expect(status404.status).toBe(404);
       expect(status404.headers.get('content-type')).toContain('application/json');
 
+      // Views are switched in app state on "/", so "/pricing" is not a client route: real 404, not a soft 404.
       const spaPricing = await fetch(`${spaBase}/pricing`);
-      expect(spaPricing.status).toBe(200);
+      expect(spaPricing.status).toBe(404);
       expect(spaPricing.headers.get('content-type')).toContain('text/html');
+
+      const home = await fetch(`${spaBase}/`);
+      expect(home.status).toBe(200);
+      expect(await home.text()).toContain('data-seo-prerender');
     } finally {
       await new Promise<void>((resolve) => spaServer.close(() => resolve()));
       spaDb.close();
